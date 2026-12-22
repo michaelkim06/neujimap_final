@@ -1,7 +1,10 @@
+import 'dart:async';
+
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:provider/provider.dart';
 
+import '../data/departure_alarm_service.dart';
 import '../data/line2_last_train_calculator.dart';
 import '../data/line2_service_day_resolver.dart';
 import '../schedule_view_model.dart';
@@ -26,9 +29,11 @@ class _LastTrainTabState extends State<LastTrainTab>
   List<String> _stations = const [];
   bool _loadingStations = false;
   bool _calculating = false;
+  bool _alarmBusy = false;
   Object? _stationLoadError;
   String? _inputMessage;
   String? _calculationError;
+  String? _alarmMessage;
   Line2LastTrainRecommendation? _recommendation;
 
   @override
@@ -56,6 +61,8 @@ class _LastTrainTabState extends State<LastTrainTab>
 
   Future<void> _loadServiceDate(DateTime serviceDate) async {
     final weekTag = _serviceDayResolver.weekTagFor(serviceDate);
+    final viewModel = context.read<ScheduleViewModel>();
+    final shouldCancelAlarm = viewModel.lastTrainAlarmOn;
     setState(() {
       _weekTag = weekTag;
       _stations = const [];
@@ -65,8 +72,10 @@ class _LastTrainTabState extends State<LastTrainTab>
       _stationLoadError = null;
       _inputMessage = null;
       _calculationError = null;
+      _alarmMessage = null;
       _recommendation = null;
     });
+    if (shouldCancelAlarm) unawaited(_cancelStaleAlarm(viewModel));
     if (weekTag != null) await _loadStations(weekTag);
   }
 
@@ -121,10 +130,90 @@ class _LastTrainTabState extends State<LastTrainTab>
     _calculationError = null;
   }
 
+  void _updateInputs(VoidCallback update) {
+    final viewModel = context.read<ScheduleViewModel>();
+    final shouldCancelAlarm = viewModel.lastTrainAlarmOn;
+    setState(() {
+      update();
+      _clearCalculationState();
+      _alarmMessage = null;
+    });
+    if (shouldCancelAlarm) unawaited(_cancelStaleAlarm(viewModel));
+  }
+
+  Future<void> _cancelStaleAlarm(ScheduleViewModel viewModel) async {
+    await _cancelAlarm(viewModel, showFeedback: true);
+  }
+
+  Future<bool> _cancelAlarm(
+    ScheduleViewModel viewModel, {
+    required bool showFeedback,
+  }) async {
+    if (_alarmBusy) return false;
+    setState(() => _alarmBusy = true);
+    try {
+      await viewModel.cancelLastTrainAlarm();
+      if (mounted && showFeedback) _showAlarmFeedback('출발 알람을 취소했습니다.');
+      return true;
+    } catch (error) {
+      if (mounted) {
+        setState(() => _alarmMessage = '알람을 취소하지 못했어요: $error');
+      }
+      return false;
+    } finally {
+      if (mounted) setState(() => _alarmBusy = false);
+    }
+  }
+
+  Future<void> _toggleAlarm(bool enabled) async {
+    if (_alarmBusy) return;
+    final viewModel = context.read<ScheduleViewModel>();
+    if (!enabled) {
+      await _cancelAlarm(viewModel, showFeedback: true);
+      return;
+    }
+
+    final recommendation = _recommendation;
+    if (recommendation == null) return;
+    setState(() {
+      _alarmBusy = true;
+      _alarmMessage = null;
+    });
+    try {
+      await viewModel.scheduleLastTrainAlarm(
+        recommendedLeaveAt: recommendation.recommendedLeaveAt,
+        originStation: recommendation.originRecord.stationName,
+        destinationStation: recommendation.destinationRecord.stationName,
+      );
+      if (mounted) _showAlarmFeedback('권장 출발 시각에 알람을 설정했습니다.');
+    } catch (error) {
+      if (mounted) {
+        final message = error is DepartureAlarmException
+            ? error.message
+            : '알람을 설정하지 못했어요: $error';
+        setState(() => _alarmMessage = message);
+      }
+    } finally {
+      if (mounted) setState(() => _alarmBusy = false);
+    }
+  }
+
+  void _showAlarmFeedback(String message) {
+    ScaffoldMessenger.of(context)
+      ..hideCurrentSnackBar()
+      ..showSnackBar(SnackBar(content: Text(message)));
+  }
+
   Future<void> _calculate() async {
+    final viewModel = context.read<ScheduleViewModel>();
+    if (viewModel.lastTrainAlarmOn &&
+        !await _cancelAlarm(viewModel, showFeedback: true)) {
+      return;
+    }
     setState(() {
       _inputMessage = null;
       _calculationError = null;
+      _alarmMessage = null;
       _recommendation = null;
     });
     if (_weekTag == null) {
@@ -148,15 +237,14 @@ class _LastTrainTabState extends State<LastTrainTab>
         DateTime.utc(_serviceDate.year, _serviceDate.month, _serviceDate.day);
     setState(() => _calculating = true);
     try {
-      final recommendation =
-          await context.read<ScheduleViewModel>().calculateLine2LastTrain(
-                originStation: _originStation!,
-                destinationStation: _destinationStation!,
-                weekTag: _weekTag!,
-                walkingMinutes: walkingMinutes,
-                serviceDayStart: serviceDayStart,
-                now: _seoulNow(),
-              );
+      final recommendation = await viewModel.calculateLine2LastTrain(
+        originStation: _originStation!,
+        destinationStation: _destinationStation!,
+        weekTag: _weekTag!,
+        walkingMinutes: walkingMinutes,
+        serviceDayStart: serviceDayStart,
+        now: _seoulNow(),
+      );
       if (!mounted) return;
       setState(() {
         _recommendation = recommendation;
@@ -186,7 +274,7 @@ class _LastTrainTabState extends State<LastTrainTab>
         ),
         const SizedBox(height: 16),
         OutlinedButton.icon(
-          onPressed: _selectServiceDate,
+          onPressed: _alarmBusy ? null : _selectServiceDate,
           icon: const Icon(Icons.calendar_today_outlined),
           label: Text('운행 기준 날짜: ${_formatDate(_serviceDate)}'),
         ),
@@ -219,9 +307,8 @@ class _LastTrainTabState extends State<LastTrainTab>
             key: 'line2-origin-station-$_weekTag',
             label: '출발역',
             selectedStation: _originStation,
-            onChanged: (value) => setState(() {
+            onChanged: (value) => _updateInputs(() {
               _originStation = value;
-              _clearCalculationState();
             }),
           ),
           const SizedBox(height: 12),
@@ -229,12 +316,11 @@ class _LastTrainTabState extends State<LastTrainTab>
             key: 'line2-destination-station-$_weekTag',
             label: '도착역',
             selectedStation: _destinationStation,
-            onChanged: (value) => setState(() {
+            onChanged: (value) => _updateInputs(() {
               _destinationStation = value;
-              _clearCalculationState();
             }),
           ),
-        ]         else
+        ] else
           const Text(
             '선택한 날짜의 역 목록을 불러올 수 없습니다.',
             style: TextStyle(color: AppColors.subText),
@@ -244,6 +330,7 @@ class _LastTrainTabState extends State<LastTrainTab>
           key: _formKey,
           child: TextFormField(
             controller: _walkingController,
+            enabled: !_alarmBusy,
             keyboardType: TextInputType.number,
             inputFormatters: [FilteringTextInputFormatter.digitsOnly],
             decoration: const InputDecoration(
@@ -256,9 +343,7 @@ class _LastTrainTabState extends State<LastTrainTab>
               if (int.tryParse(value) == null) return '분 단위 숫자를 입력해 주세요.';
               return null;
             },
-            onChanged: (_) => setState(() {
-              _clearCalculationState();
-            }),
+            onChanged: (_) => _updateInputs(() {}),
           ),
         ),
         const SizedBox(height: 8),
@@ -268,13 +353,13 @@ class _LastTrainTabState extends State<LastTrainTab>
         ),
         const SizedBox(height: 16),
         FilledButton.icon(
-          onPressed:
-              _weekTag == null ||
-                      _calculating ||
-                      _loadingStations ||
-                      _stationLoadError != null
-                  ? null
-                  : _calculate,
+          onPressed: _weekTag == null ||
+                  _calculating ||
+                  _alarmBusy ||
+                  _loadingStations ||
+                  _stationLoadError != null
+              ? null
+              : _calculate,
           icon: _calculating
               ? const SizedBox.square(
                   dimension: 18,
@@ -293,6 +378,21 @@ class _LastTrainTabState extends State<LastTrainTab>
         if (_calculationError != null) ...[
           const SizedBox(height: 12),
           _messageCard(_calculationError!, isError: true),
+        ],
+        if (_alarmMessage != null) ...[
+          const SizedBox(height: 12),
+          _messageCard(_alarmMessage!, isError: true),
+          if (context.watch<ScheduleViewModel>().lastTrainAlarmOn &&
+              _recommendation == null)
+            TextButton(
+              onPressed: _alarmBusy
+                  ? null
+                  : () => _cancelAlarm(
+                        context.read<ScheduleViewModel>(),
+                        showFeedback: true,
+                      ),
+              child: const Text('기존 출발 알람 취소 재시도'),
+            ),
         ],
         if (_recommendation != null) ...[
           const SizedBox(height: 16),
@@ -330,6 +430,7 @@ class _LastTrainTabState extends State<LastTrainTab>
           TextField(
         controller: controller,
         focusNode: focusNode,
+        enabled: !_alarmBusy,
         decoration: InputDecoration(
           labelText: label,
           hintText: '역 이름 검색 후 목록에서 선택',
@@ -378,6 +479,7 @@ class _LastTrainTabState extends State<LastTrainTab>
   Widget _recommendationCard(Line2LastTrainRecommendation recommendation) {
     final serviceStart =
         DateTime.utc(_serviceDate.year, _serviceDate.month, _serviceDate.day);
+    final alarmOn = context.watch<ScheduleViewModel>().lastTrainAlarmOn;
     return Container(
       padding: const EdgeInsets.all(16),
       decoration: BoxDecoration(
@@ -409,10 +511,36 @@ class _LastTrainTabState extends State<LastTrainTab>
             emphasize: true,
           ),
           const SizedBox(height: 8),
+          Row(
+            children: [
+              Checkbox(
+                value: alarmOn,
+                onChanged:
+                    _alarmBusy ? null : (value) => _toggleAlarm(value ?? false),
+                activeColor: Colors.white,
+                checkColor: AppColors.night,
+                side: const BorderSide(color: Colors.white70),
+              ),
+              const Text(
+                '알람 설정',
+                style: TextStyle(color: Colors.white),
+              ),
+              if (_alarmBusy) ...[
+                const SizedBox(width: 8),
+                const SizedBox.square(
+                  dimension: 16,
+                  child: CircularProgressIndicator(
+                    strokeWidth: 2,
+                    color: Colors.white,
+                  ),
+                ),
+              ],
+            ],
+          ),
           Text(
             '열차 ${recommendation.originRecord.trainNumber} · '
             '${_weekTag == 'DAY' ? '평일' : '토요일'} 시간표 · '
-                '걷는 시간과 안전 여유 5분 포함',
+            '걷는 시간과 안전 여유 5분 포함',
             style: const TextStyle(color: Colors.white70, fontSize: 12),
           ),
         ],

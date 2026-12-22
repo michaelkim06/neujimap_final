@@ -1,5 +1,6 @@
 import 'package:flutter/foundation.dart';
 
+import 'data/departure_alarm_service.dart';
 import 'data/line2_last_train_calculator.dart';
 import 'data/line2_timetable_parser.dart';
 import 'data/line2_timetable_repository.dart';
@@ -10,13 +11,17 @@ import 'schedule_repository.dart';
 class ScheduleViewModel extends ChangeNotifier {
   final ScheduleRepository _repo;
   final Line2TimetableRepository _line2TimetableRepository;
+  final DepartureAlarmService _departureAlarmService;
 
   ScheduleViewModel({
     ScheduleRepository? repository,
     Line2TimetableRepository? line2TimetableRepository,
+    DepartureAlarmService? departureAlarmService,
   })  : _repo = repository ?? const HttpScheduleRepository(),
         _line2TimetableRepository =
-            line2TimetableRepository ?? AssetLine2TimetableRepository() {
+            line2TimetableRepository ?? AssetLine2TimetableRepository(),
+        _departureAlarmService =
+            departureAlarmService ?? AndroidLocalDepartureAlarmService() {
     _appointmentsFuture = _track(_loadAppointments(sample: false));
     _lastTrainFuture = _track(_repo.fetchLastTrain());
   }
@@ -32,7 +37,7 @@ class ScheduleViewModel extends ChangeNotifier {
   RouteOption? _chosenRoute;
   bool _sample = false;
   bool _isSaving = false;
-  bool _lastTrainAlarmOn = true;
+  bool _lastTrainAlarmOn = false;
   String? _mutationError;
   List<Appointment> _appointments = [];
 
@@ -105,8 +110,23 @@ class ScheduleViewModel extends ChangeNotifier {
     );
   }
 
-  void setLastTrainAlarm(bool value) {
-    _lastTrainAlarmOn = value;
+  Future<void> scheduleLastTrainAlarm({
+    required DateTime recommendedLeaveAt,
+    required String originStation,
+    required String destinationStation,
+  }) async {
+    await _departureAlarmService.scheduleDeparture(
+      recommendedLeaveAt: recommendedLeaveAt,
+      originStation: originStation,
+      destinationStation: destinationStation,
+    );
+    _lastTrainAlarmOn = true;
+    notifyListeners();
+  }
+
+  Future<void> cancelLastTrainAlarm() async {
+    await _departureAlarmService.cancelDeparture();
+    _lastTrainAlarmOn = false;
     notifyListeners();
   }
 

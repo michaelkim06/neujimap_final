@@ -8,10 +8,12 @@ environment:
 
 dependencies:
   csv: ^8.1.0
+  flutter_local_notifications: ^19.5.0
   flutter:
     sdk: flutter
   http: ^1.2.2 # 로컬 json-server 연동
   provider: ^6.1.6
+  timezone: ^0.10.0
   world_holidays: 2.2.1
 
 dev_dependencies:

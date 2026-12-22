@@ -3,6 +3,7 @@ import 'package:flutter_test/flutter_test.dart';
 
 import 'package:neujimap_v2/data/line2_timetable_parser.dart';
 import 'package:neujimap_v2/data/line2_timetable_repository.dart';
+import 'package:neujimap_v2/data/departure_alarm_service.dart';
 import 'package:neujimap_v2/main.dart';
 import 'package:neujimap_v2/models.dart';
 import 'package:neujimap_v2/schedule_repository.dart';
@@ -132,6 +133,34 @@ class FakeLine2TimetableRepository implements Line2TimetableRepository {
   }
 }
 
+class FakeDepartureAlarmService implements DepartureAlarmService {
+  DateTime? scheduledLeaveAt;
+  String? originStation;
+  String? destinationStation;
+  Object? scheduleError;
+  Object? cancelError;
+  int cancelCalls = 0;
+
+  @override
+  Future<void> scheduleDeparture({
+    required DateTime recommendedLeaveAt,
+    required String originStation,
+    required String destinationStation,
+  }) async {
+    if (scheduleError != null) throw scheduleError!;
+    scheduledLeaveAt = recommendedLeaveAt;
+    this.originStation = originStation;
+    this.destinationStation = destinationStation;
+  }
+
+  @override
+  Future<void> cancelDeparture() async {
+    cancelCalls++;
+    if (cancelError != null) throw cancelError!;
+    scheduledLeaveAt = null;
+  }
+}
+
 void main() {
   testWidgets('NeujiMapApp renders shared Provider appointment and Line 2 form',
       (WidgetTester tester) async {
@@ -205,6 +234,78 @@ void main() {
 
     expect(find.text('목적지까지 확인된 막차'), findsOneWidget);
     expect(find.textContaining('열차 9876'), findsOneWidget);
+  });
+
+  testWidgets(
+      'Last Train alarm schedules and cancels the recommended leave time',
+      (WidgetTester tester) async {
+    tester.view.physicalSize = const Size(400, 900);
+    tester.view.devicePixelRatio = 1.0;
+    addTearDown(tester.view.reset);
+
+    final service = FakeDepartureAlarmService();
+    final now = DateTime.now().toUtc().add(const Duration(hours: 9));
+    final serviceStart = DateTime.utc(now.year, now.month, now.day);
+    final departure = DateTime.utc(
+      serviceStart.year,
+      serviceStart.month,
+      serviceStart.day,
+      now.hour,
+      now.minute,
+    ).add(const Duration(minutes: 60));
+    final arrival = departure.add(const Duration(minutes: 8));
+    final vm = ScheduleViewModel(
+      repository: FakeScheduleRepository(),
+      departureAlarmService: service,
+      line2TimetableRepository: FakeLine2TimetableRepository([
+        _line2Record(
+          rowNumber: 1,
+          stationName: '출발역',
+          departureTime: _serviceTime(serviceStart, departure),
+        ),
+        _line2Record(
+          rowNumber: 2,
+          stationName: '도착역',
+          stt: _serviceTime(serviceStart, arrival),
+        ),
+      ]),
+    );
+
+    await tester.pumpWidget(NeujiMapApp(viewModel: vm));
+    await tester.pumpAndSettle();
+    await _openLastTrainTab(tester);
+    await _chooseStation(tester, '출발역');
+    await _chooseStation(tester, '도착역');
+    await tester.ensureVisible(find.text('막차 확인'));
+    await tester.tap(find.text('막차 확인'));
+    await tester.pumpAndSettle();
+
+    final checkbox = find.byType(Checkbox);
+    await tester.ensureVisible(checkbox);
+    await tester.tap(checkbox);
+    await tester.pumpAndSettle();
+
+    expect(vm.lastTrainAlarmOn, isTrue);
+    expect(service.scheduledLeaveAt,
+        departure.subtract(const Duration(minutes: 15)));
+    expect(service.originStation, '출발역');
+    expect(service.destinationStation, '도착역');
+    expect(find.text('권장 출발 시각에 알람을 설정했습니다.'), findsOneWidget);
+
+    await tester.tap(checkbox);
+    await tester.pumpAndSettle();
+
+    expect(vm.lastTrainAlarmOn, isFalse);
+    expect(service.cancelCalls, 1);
+    expect(service.scheduledLeaveAt, isNull);
+    expect(find.text('출발 알람을 취소했습니다.'), findsOneWidget);
+
+    service.scheduleError = const DepartureAlarmException('알림 권한이 거부되었습니다.');
+    await tester.tap(checkbox);
+    await tester.pumpAndSettle();
+
+    expect(vm.lastTrainAlarmOn, isFalse);
+    expect(find.text('알림 권한이 거부되었습니다.'), findsOneWidget);
   });
 
   testWidgets('Line 2 form reports missing local timetable data',
