@@ -24,14 +24,32 @@ class RouteListScreen extends StatelessWidget {
         backgroundColor: Colors.white,
         surfaceTintColor: Colors.white,
         titleSpacing: 0,
-        title: Column(
-          crossAxisAlignment: CrossAxisAlignment.start,
+        title: Row(
           children: [
-            const Text('경로 선택',
-                style: TextStyle(fontSize: 18, fontWeight: FontWeight.w700)),
-            Text(
-              '${vm.originLabel} → ${appointment.place} · ${appointment.arriveAt} 도착',
-              style: const TextStyle(fontSize: 12, color: AppColors.subText),
+            const Hero(
+              tag: neujimapBrandHeroTag,
+              child: Icon(
+                Icons.train,
+                color: AppColors.night,
+                size: 24,
+              ),
+            ),
+            const SizedBox(width: 8),
+            Expanded(
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  const Text(
+                    '경로 선택',
+                    style: TextStyle(fontSize: 18, fontWeight: FontWeight.w700),
+                  ),
+                  Text(
+                    '${vm.originLabel} → ${appointment.place} · ${appointment.arriveAt} 도착',
+                    style:
+                        const TextStyle(fontSize: 12, color: AppColors.subText),
+                  ),
+                ],
+              ),
             ),
           ],
         ),

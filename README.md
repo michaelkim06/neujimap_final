@@ -46,7 +46,7 @@ Line 2 timetable assets are included under `assets/data/`. If the source CSV in
 |---|---|---|
 | S1 홈 · 약속 모드 | `lib/screens/appointment_tab.dart` | 시작 화면 |
 | S3 홈 · 막차 모드 | `lib/screens/last_train_tab.dart` | 모드 전환(SegmentedButton) + TabBarView 스와이프 |
-| S2 경로 선택 | `lib/screens/route_list.dart` | `Navigator.push` / `pop`, 확정 시 `showDialog` |
+| S2 경로 선택 | `lib/screens/route_list.dart` | `Navigator.push` / `pop` + 브랜드 Hero, 확정 시 `showDialog` |
 | S4 출발지 설정 | `lib/screens/origin_sheet.dart` | `showModalBottomSheet` |
 | S5 로딩 · 오류 · 빈 상태 | `lib/widgets/state_views.dart` | API 화면 공통 |
 | S6 넓은 화면 | `lib/screens/home_screen.dart` | 폭 ≥ 600 이면 NavigationRail + 2단 |
@@ -69,6 +69,7 @@ Line 2 timetable assets are included under `assets/data/`. If the source CSV in
 - 막차 화면은 `assets/data/` 의 실제 Line 2 CSV 추출본을 사용해 선택한 출발역에서 목적지까지 도착이 확인되는 직통 열차만 계산
 - 막차 결과의 알람은 Android 로컬 알림으로 권장 출발 시각에 예약하며, 알림 및 정확한 알람 권한이 필요함 (웹에서는 미지원)
 - 다크패턴 비교 화면은 반복 간섭(나깅)의 예시와 정직한 버전을 비교하는 교육용 시뮬레이션이며, 실제 알람을 설정하지 않음
+- 홈에서 경로 선택으로 이동할 때 브랜드 아이콘 Hero를 사용하고, 모드 전환은 탭 스와이프와 넓은 화면의 AnimatedSwitcher로 처리하며 Reduce Motion 설정을 존중함
 - **상태관리**: 화면 공유 데이터와 API 작업은 Provider 기반 `ScheduleViewModel` 에서 처리
 - Line 2 화면은 검증된 한국 공휴일 달력(2024–2027)을 기준으로 평일은 `DAY`, 토요일은 `SAT` 시간표를 자동 선택. 일요일·공휴일·공휴일 데이터 미지원 연도는 계산하지 않으며 `END` 와 공란의 의미는 추정하지 않음
 - 실제 로그인 · 회원가입 · 결제 · 외부 유료 API · 실제 개인정보 없음

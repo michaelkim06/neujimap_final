@@ -1,6 +1,8 @@
 import 'package:flutter/material.dart';
 
 /// 디자인 가이드 — "숫자 하나, 색 두 개, 모드는 색으로 구분"
+const neujimapBrandHeroTag = 'neujimap-brand-mark';
+
 class AppColors {
   static const primary = Color(0xFF2346D9); // 약속 모드 · 주요 버튼
   static const night = Color(0xFF0F1A3D); // 막차 모드 배경

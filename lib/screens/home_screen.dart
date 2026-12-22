@@ -39,6 +39,7 @@ class _HomeScreenState extends State<HomeScreen>
   }
 
   Mode get _mode => Mode.values[_tab.index];
+  bool get _disableAnimations => MediaQuery.disableAnimationsOf(context);
 
   Future<void> _editOrigin(ScheduleViewModel vm) async {
     final r = await showOriginSheet(context, vm.originLabel);
@@ -48,12 +49,48 @@ class _HomeScreenState extends State<HomeScreen>
   }
 
   Future<void> _openRoutes(Appointment a) async {
+    final disableAnimations = _disableAnimations;
+    final transitionDuration =
+        disableAnimations ? Duration.zero : const Duration(milliseconds: 220);
     await Navigator.push<RouteOption>(
       context,
-      MaterialPageRoute(
-        builder: (_) => RouteListScreen(appointment: a),
+      PageRouteBuilder<RouteOption>(
+        transitionDuration: transitionDuration,
+        reverseTransitionDuration: transitionDuration,
+        pageBuilder: (_, __, ___) => RouteListScreen(appointment: a),
+        transitionsBuilder: (context, animation, secondaryAnimation, child) {
+          if (disableAnimations) return child;
+          final curved = CurvedAnimation(
+            parent: animation,
+            curve: Curves.easeOutCubic,
+            reverseCurve: Curves.easeInCubic,
+          );
+          return FadeTransition(
+            opacity: curved,
+            child: SlideTransition(
+              position: Tween<Offset>(
+                begin: const Offset(0.02, 0),
+                end: Offset.zero,
+              ).animate(curved),
+              child: child,
+            ),
+          );
+        },
       ),
     );
+  }
+
+  void _selectMode(int index) {
+    if (_tab.index == index) return;
+    if (_disableAnimations) {
+      _tab.index = index;
+    } else {
+      _tab.animateTo(
+        index,
+        duration: const Duration(milliseconds: 220),
+        curve: Curves.easeOutCubic,
+      );
+    }
   }
 
   Future<void> _createPresetSchedule(ScheduleViewModel vm) async {
@@ -130,6 +167,15 @@ class _HomeScreenState extends State<HomeScreen>
           padding: const EdgeInsets.fromLTRB(Gap.screen, 16, Gap.screen, 0),
           child: Row(
             children: [
+              const Hero(
+                tag: neujimapBrandHeroTag,
+                child: Icon(
+                  Icons.train,
+                  color: AppColors.night,
+                  size: 24,
+                ),
+              ),
+              const SizedBox(width: 8),
               Text('늦지맵', style: Theme.of(context).textTheme.titleLarge),
               const Spacer(),
               if (_mode == Mode.appointment)
@@ -148,6 +194,9 @@ class _HomeScreenState extends State<HomeScreen>
         Expanded(
           child: TabBarView(
             controller: _tab,
+            physics: _disableAnimations
+                ? const NeverScrollableScrollPhysics()
+                : null,
             children: [
               _appointmentTab(vm, wide: false),
               const LastTrainTab(),
@@ -172,7 +221,7 @@ class _HomeScreenState extends State<HomeScreen>
       ],
       selected: {_mode},
       showSelectedIcon: false,
-      onSelectionChanged: (s) => _tab.animateTo(s.first.index),
+      onSelectionChanged: (s) => _selectMode(s.first.index),
       style: ButtonStyle(
         minimumSize: const WidgetStatePropertyAll(Size(0, 48)),
         textStyle: const WidgetStatePropertyAll(
@@ -198,7 +247,7 @@ class _HomeScreenState extends State<HomeScreen>
         // ① 모드 내비 — 폰의 SegmentedButton → 넓은 화면에서는 NavigationRail (P04)
         NavigationRail(
           selectedIndex: _tab.index,
-          onDestinationSelected: (i) => setState(() => _tab.index = i),
+          onDestinationSelected: _selectMode,
           labelType: NavigationRailLabelType.all,
           indicatorColor: AppColors.primaryTint,
           leading: Padding(
@@ -219,30 +268,51 @@ class _HomeScreenState extends State<HomeScreen>
           ],
         ),
         const VerticalDivider(width: 1),
-        if (_mode == Mode.appointment) ...[
-          // ② 홈 패널 (S1 위젯 재사용) · ③ 경로 선택 패널 (S2 위젯 재사용) — P07 P06 화면 이동 없이 비교
+        Expanded(
+          child: AnimatedSwitcher(
+            duration: _disableAnimations
+                ? Duration.zero
+                : const Duration(milliseconds: 220),
+            switchInCurve: Curves.easeOutCubic,
+            switchOutCurve: Curves.easeInCubic,
+            transitionBuilder: (child, animation) => FadeTransition(
+              opacity: animation,
+              child: SlideTransition(
+                position: Tween<Offset>(
+                  begin: const Offset(0.02, 0),
+                  end: Offset.zero,
+                ).animate(animation),
+                child: child,
+              ),
+            ),
+            child: KeyedSubtree(
+              key: ValueKey(_mode),
+              child: _wideModeContent(vm),
+            ),
+          ),
+        ),
+      ],
+    );
+  }
+
+  Widget _wideModeContent(ScheduleViewModel vm) {
+    if (_mode == Mode.appointment) {
+      return Row(
+        children: [
           SizedBox(width: 420, child: _appointmentTab(vm, wide: true)),
           const VerticalDivider(width: 1),
           Expanded(child: _routePane(vm)),
-        ] else if (_mode == Mode.lastTrain)
-          Expanded(
-            child: Center(
-              child: ConstrainedBox(
-                constraints: const BoxConstraints(maxWidth: 560),
-                child: const LastTrainTab(),
-              ),
-            ),
-          )
-        else
-          Expanded(
-            child: Center(
-              child: ConstrainedBox(
-                constraints: const BoxConstraints(maxWidth: 560),
-                child: _darkPatternScreen(),
-              ),
-            ),
-          ),
-      ],
+        ],
+      );
+    }
+
+    return Center(
+      child: ConstrainedBox(
+        constraints: const BoxConstraints(maxWidth: 560),
+        child: _mode == Mode.lastTrain
+            ? const LastTrainTab()
+            : _darkPatternScreen(),
+      ),
     );
   }
 

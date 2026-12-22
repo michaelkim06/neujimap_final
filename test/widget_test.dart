@@ -1,6 +1,8 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:provider/provider.dart';
 
+import 'package:neujimap_v2/screens/home_screen.dart';
 import 'package:neujimap_v2/data/line2_timetable_parser.dart';
 import 'package:neujimap_v2/data/line2_timetable_repository.dart';
 import 'package:neujimap_v2/data/departure_alarm_service.dart';
@@ -8,6 +10,7 @@ import 'package:neujimap_v2/main.dart';
 import 'package:neujimap_v2/models.dart';
 import 'package:neujimap_v2/schedule_repository.dart';
 import 'package:neujimap_v2/schedule_view_model.dart';
+import 'package:neujimap_v2/theme.dart';
 
 class FakeScheduleRepository implements ScheduleRepository {
   List<Appointment> storedAppointments;
@@ -273,6 +276,42 @@ void main() {
     expect(find.text('막차 알람을 설정하시겠어요?'), findsOneWidget);
   });
 
+  testWidgets('wide mode transitions respect reduced-motion settings',
+      (WidgetTester tester) async {
+    tester.view.physicalSize = const Size(900, 800);
+    tester.view.devicePixelRatio = 1.0;
+    addTearDown(tester.view.reset);
+
+    final vm = ScheduleViewModel(repository: FakeScheduleRepository());
+    addTearDown(vm.dispose);
+    await tester.pumpWidget(
+      _reducedMotionHomeApp(vm),
+    );
+    await tester.pumpAndSettle();
+
+    final switchers =
+        tester.widgetList<AnimatedSwitcher>(find.byType(AnimatedSwitcher));
+    expect(switchers.any((switcher) => switcher.duration == Duration.zero),
+        isTrue);
+    await _openMainMode(tester, '다크패턴 비교');
+    expect(find.text('막차 알람을 설정하시겠어요?'), findsOneWidget);
+  });
+
+  testWidgets('phone tabs disable swiping with reduced motion',
+      (WidgetTester tester) async {
+    tester.view.physicalSize = const Size(400, 900);
+    tester.view.devicePixelRatio = 1.0;
+    addTearDown(tester.view.reset);
+
+    final vm = ScheduleViewModel(repository: FakeScheduleRepository());
+    addTearDown(vm.dispose);
+    await tester.pumpWidget(_reducedMotionHomeApp(vm));
+    await tester.pumpAndSettle();
+
+    final tabView = tester.widget<TabBarView>(find.byType(TabBarView));
+    expect(tabView.physics, isA<NeverScrollableScrollPhysics>());
+  });
+
   testWidgets('Line 2 form displays a destination-verified recommendation',
       (WidgetTester tester) async {
     tester.view.physicalSize = const Size(400, 800);
@@ -477,6 +516,12 @@ void main() {
     await tester.tap(find.text('다른 경로 ›'));
     await tester.pumpAndSettle();
     expect(find.text('경로 선택'), findsOneWidget);
+    expect(
+      find.byWidgetPredicate(
+        (widget) => widget is Hero && widget.tag == neujimapBrandHeroTag,
+      ),
+      findsOneWidget,
+    );
 
     await tester.tap(find.text('이 경로로 출발 알림 받기'));
     await tester.pumpAndSettle();
@@ -562,6 +607,20 @@ Future<void> _openLastTrainTab(WidgetTester tester) async {
 Future<void> _openMainMode(WidgetTester tester, String label) async {
   await tester.tap(find.text(label).first);
   await tester.pumpAndSettle();
+}
+
+Widget _reducedMotionHomeApp(ScheduleViewModel vm) {
+  return ChangeNotifierProvider<ScheduleViewModel>.value(
+    value: vm,
+    child: MaterialApp(
+      home: Builder(
+        builder: (context) => MediaQuery(
+          data: MediaQuery.of(context).copyWith(disableAnimations: true),
+          child: const HomeScreen(),
+        ),
+      ),
+    ),
+  );
 }
 
 Line2TimetableRecord _line2Record({
