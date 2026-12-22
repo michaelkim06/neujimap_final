@@ -5,15 +5,15 @@
 | 항목 | 내용 |
 |---|---|
 | 앱 이름 | 늦지맵 |
-| 부제 | 막차 놓침도, 약속 지각도 없는 스마트 출발 알림 |
+| 부제 | 약속 일정과 2호선 막차 정보를 바탕으로 출발 준비를 돕는 앱 |
 | 카테고리 | 내비게이션 (Navigation) |
 | 대상 사용자 | 늦거나 막차를 놓치기 일쑤인 대학생·직장인 |
 
-- 약속 장소 도착 시간과 막차 시각에 맞춘 **출발 카운트다운 & 준비 알림**
-- 집 주소 미등록·검색 오류와 정렬 기준 때문에 생기는 답답함 해결 (**출발지 칩 · 정렬 기준 칩**)
-- '약속 모드'와 '막차 모드'를 전환해 **지각하지 않도록 최적의 준비·출발 타이밍** 제공
+- 입력한 약속을 저장하고 준비 상태를 확인하는 **약속 기능**
+- 실제 서울 지하철 2호선 시간표로 목적지 도착이 확인되는 열차를 계산하는 **막차 기능**
+- 반복 간섭의 다크패턴과 정직한 대안을 비교하는 **교육용 시뮬레이션**
 
-v1 → v2 한 문장: **"길 찾기"에서 "언제 나갈지 알려주는 앱"으로**
+경로 선택 화면의 경로와 소요 시간은 데모 데이터이며 실제 이동 정보가 아닙니다.
 
 ## 데모 영상
 
@@ -40,17 +40,20 @@ Line 2 timetable assets are included under `assets/data/`. If the source CSV in
 > `android/app/src/main/AndroidManifest.xml` 의 `<application>` 태그에
 > `android:usesCleartextTraffic="true"` 를 추가합니다 (로컬 http 서버 접속용).
 
-## 화면 (디자인 가이드에 있는 화면만 구현)
+## 화면과 내비게이션
 
 | 화면 | 파일 | 전환 방식 |
 |---|---|---|
-| S1 홈 · 약속 모드 | `lib/screens/appointment_tab.dart` | 시작 화면 |
-| S3 홈 · 막차 모드 | `lib/screens/last_train_tab.dart` | 모드 전환(SegmentedButton) + TabBarView 스와이프 |
-| S2 경로 선택 | `lib/screens/route_list.dart` | `Navigator.push` / `pop` + 브랜드 Hero, 확정 시 `showDialog` |
-| S4 출발지 설정 | `lib/screens/origin_sheet.dart` | `showModalBottomSheet` |
-| S5 로딩 · 오류 · 빈 상태 | `lib/widgets/state_views.dart` | API 화면 공통 |
-| S6 넓은 화면 | `lib/screens/home_screen.dart` | 폭 ≥ 600 이면 NavigationRail + 2단 |
-| S7 다크패턴 비교 | `lib/screens/dark_pattern_comparison_screen.dart` | 반복 간섭의 교육용 시뮬레이션 |
+| 약속 | `lib/screens/appointment_tab.dart` | 홈의 약속 모드 |
+| 약속 추가 | `lib/screens/appointment_form_dialog.dart` | 약속 화면의 추가 버튼에서 폼 대화상자 |
+| 경로 선택 | `lib/screens/route_list.dart` | `Navigator.push` / `pop`; 경로는 데모 데이터 |
+| 출발지 설정 | `lib/screens/origin_sheet.dart` | `showModalBottomSheet`; 선택한 주소는 표시용 |
+| 2호선 막차 찾기 | `lib/screens/last_train_tab.dart` | 홈의 막차 모드 |
+| 다크패턴 비교 | `lib/screens/dark_pattern_comparison_screen.dart` | 교육용 반복 간섭 시뮬레이션 |
+| 넓은 화면 내비게이션 | `lib/screens/home_screen.dart` | 폭 600px 이상에서 NavigationRail 사용 |
+| 공통 상태 화면 | `lib/widgets/state_views.dart` | 로딩·오류·빈 상태 표시 |
+
+휴대폰 화면은 모드 전환과 스와이프를 지원합니다. 경로 전환에는 브랜드 Hero를 사용하고, 넓은 화면의 전환은 Reduce Motion 설정을 고려합니다. 자세한 내용은 [docs/menu.md](docs/menu.md)를 참고하세요.
 
 ## 상태 시연 방법 (데모 영상용)
 
@@ -65,8 +68,9 @@ Line 2 timetable assets are included under `assets/data/`. If the source CSV in
 
 ## 구현 범위 (가이드라인 준수)
 
+- 약속 생성 폼은 제목·장소·날짜·도착 시각을 검증하고 json-server POST 로 저장
 - 약속·경로 화면은 `db.json` 데모 데이터를 사용하며, 출발지 선택은 경로에 반영되지 않음. 표시되는 경로·시간은 실제 이동 정보가 아님
-- 일정 생성·준비 상태·경로 선택은 json-server POST/PATCH 를 사용
+- 일정 조회는 GET, 일정 생성은 POST, 준비 상태·경로 선택 변경은 PATCH 를 사용
 - 막차 화면은 `assets/data/` 의 실제 Line 2 CSV 추출본을 사용해 선택한 출발역에서 목적지까지 도착이 확인되는 직통 열차만 계산
 - 막차 결과의 알람은 Android 로컬 알림으로 권장 출발 시각에 예약하며, 알림 및 정확한 알람 권한이 필요함 (웹에서는 미지원)
 - 다크패턴 비교 화면은 반복 간섭(나깅)의 예시와 정직한 버전을 비교하는 교육용 시뮬레이션이며, 실제 알람을 설정하지 않음
@@ -74,12 +78,14 @@ Line 2 timetable assets are included under `assets/data/`. If the source CSV in
 - **상태관리**: 화면 공유 데이터와 API 작업은 Provider 기반 `ScheduleViewModel` 에서 처리
 - Line 2 화면은 검증된 한국 공휴일 달력(2024–2027)을 기준으로 평일은 `DAY`, 토요일은 `SAT` 시간표를 자동 선택. 일요일·공휴일·공휴일 데이터 미지원 연도는 계산하지 않으며 `END` 와 공란의 의미는 추정하지 않음
 - 실제 로그인 · 회원가입 · 결제 · 외부 유료 API · 실제 개인정보 없음
-- GPS와 지도 선택은 지원하지 않으며, 주소 검색과 데모 경로의 한계를 화면에 안내
+- GPS·지도 선택·환승 경로·AI 음성 비서는 구현되지 않음. 주소 검색은 출발지 표시를 위한 것이며, 경로 결과와 무관함
 - 코드 주석 `// P0x` = 닐슨 원칙 번호, 비즈니스 명칭은 가이드 글 · 셀프 논증과 동일
 
 ## 비즈니스 명칭 (코드 주석 · 가이드 글 · 셀프 논증 공통)
 
-`모드 전환` · `출발지 칩` · `출발 카운트다운` · `준비 알림 타임라인` · `추천 경로 요약` ·
+`모드 전환` · `출발지 칩` · `출발 카운트다운` · `준비 알림 타임라인` · `데모 경로 요약` ·
 `정렬 기준 칩` · `정렬 설명 줄` · `경로 카드 목록` · `경로 확정 버튼` ·
 `날짜별 운행일 자동 분류` · `출발역·도착역 검색` · `막차 확인 결과` ·
-`출발지 설정` · `빠른 출발지` · `주소 검색창` · `검색 결과 목록` · `대체 경로` · `출발지 확정`
+`출발지 설정` · `빠른 출발지` · `주소 검색창` · `검색 결과 목록` · `출발지 확정`
+
+최종 제출 문서는 [docs/goal.md](docs/goal.md), [docs/progress.md](docs/progress.md), [docs/menu.md](docs/menu.md)에 정리했습니다. 실제 테스트·스크린샷·발표 자료 등 미제공 증빙은 해당 문서에서 별도로 표시합니다.
