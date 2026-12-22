@@ -9,6 +9,7 @@ import 'dark_pattern_comparison_screen.dart';
 import 'last_train_tab.dart';
 import 'origin_sheet.dart';
 import 'route_list.dart';
+import 'appointment_form_dialog.dart';
 
 enum Mode { appointment, lastTrain, darkPattern }
 
@@ -93,34 +94,16 @@ class _HomeScreenState extends State<HomeScreen>
     }
   }
 
-  Future<void> _createPresetSchedule(ScheduleViewModel vm) async {
-    final created = await vm.createSchedule(
-      const Appointment(
-        id: '',
-        title: '새 저녁 약속',
-        arriveAt: '20:00',
-        place: '홍대입구역 2번 출구',
-        leaveInMin: 35,
-        leaveAt: '19:15',
-        etaAt: '19:55',
-        slackMin: 5,
-        progress: 0.45,
-        recommended: RouteSummary(durationMin: 40, transfers: 0, walkMin: 8),
-        prep: [
-          PrepStep(time: '18:55', label: '준비 시작'),
-          PrepStep(time: '19:15', label: '출발', isDeparture: true),
-        ],
-      ),
+  Future<void> _createSchedule() async {
+    final created = await showDialog<Appointment>(
+      context: context,
+      builder: (_) => const AppointmentFormDialog(),
     );
-    if (!mounted) return;
+    if (!mounted || created == null) return;
     final messenger = ScaffoldMessenger.of(context);
     messenger.showSnackBar(
       SnackBar(
-        content: Text(
-          created != null
-              ? '‘${created.title}’ 일정을 저장했어요'
-              : (vm.mutationError ?? '일정을 저장하지 못했어요'),
-        ),
+        content: Text('‘${created.title}’ 일정을 저장했어요'),
       ),
     );
   }
@@ -182,7 +165,7 @@ class _HomeScreenState extends State<HomeScreen>
                 IconButton(
                   tooltip: '약속 추가',
                   icon: const Icon(Icons.add),
-                  onPressed: vm.isSaving ? null : () => _createPresetSchedule(vm),
+                  onPressed: vm.isSaving ? null : _createSchedule,
                 ),
             ],
           ),

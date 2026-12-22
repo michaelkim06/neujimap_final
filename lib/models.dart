@@ -62,6 +62,7 @@ class RouteSummary {
 class Appointment {
   final String id;
   final String title;
+  final String? arriveDate;
   final String arriveAt;
   final String place;
   final int leaveInMin;
@@ -75,6 +76,7 @@ class Appointment {
   const Appointment({
     required this.id,
     required this.title,
+    this.arriveDate,
     required this.arriveAt,
     required this.place,
     required this.leaveInMin,
@@ -89,6 +91,7 @@ class Appointment {
   Appointment.fromJson(Map<String, dynamic> j)
       : id = j['id'].toString(),
         title = j['title'] as String,
+        arriveDate = j['arriveDate'] as String?,
         arriveAt = j['arriveAt'] as String,
         place = j['place'] as String,
         leaveInMin = _parseInt(j['leaveInMin']),
@@ -104,6 +107,7 @@ class Appointment {
 
   Appointment copyWith({
     String? id,
+    String? arriveDate,
     int? leaveInMin,
     String? leaveAt,
     String? etaAt,
@@ -114,6 +118,7 @@ class Appointment {
       Appointment(
         id: id ?? this.id,
         title: title,
+        arriveDate: arriveDate ?? this.arriveDate,
         arriveAt: arriveAt,
         place: place,
         leaveInMin: leaveInMin ?? this.leaveInMin,
@@ -128,6 +133,7 @@ class Appointment {
   /// POST /appointments 생성 시 id 는 json-server 가 부여하도록 생략 가능
   Map<String, dynamic> toCreateJson() => {
         'title': title,
+        if (arriveDate != null) 'arriveDate': arriveDate,
         'arriveAt': arriveAt,
         'place': place,
         'leaveInMin': leaveInMin,
@@ -138,6 +144,9 @@ class Appointment {
         'recommended': recommended.toJson(),
         'prep': prep.map((e) => e.toJson()).toList(),
       };
+
+  String get arrivalLabel =>
+      arriveDate == null ? arriveAt : '$arriveDate $arriveAt';
 
   Map<String, dynamic> toJson() => {
         'id': id,

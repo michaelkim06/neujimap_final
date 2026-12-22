@@ -44,7 +44,7 @@ class RouteListScreen extends StatelessWidget {
                     style: TextStyle(fontSize: 18, fontWeight: FontWeight.w700),
                   ),
                   Text(
-                    '${vm.originLabel} → ${appointment.place} · ${appointment.arriveAt} 도착',
+                    '${vm.originLabel} → ${appointment.place} · ${appointment.arrivalLabel} 도착',
                     style:
                         const TextStyle(fontSize: 12, color: AppColors.subText),
                   ),

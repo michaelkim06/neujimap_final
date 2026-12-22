@@ -69,8 +69,10 @@ class _AppointmentTabState extends State<AppointmentTab>
         _appointmentCard(a),
         const SizedBox(height: 14),
         _departureCountdown(vm, a),
-        const SizedBox(height: 14),
-        _prepTimeline(vm, a),
+        if (a.prep.isNotEmpty) ...[
+          const SizedBox(height: 14),
+          _prepTimeline(vm, a),
+        ],
         if (widget.onOpenRoutes != null) ...[
           const SizedBox(height: 14),
           _routeSummary(vm, a),
@@ -117,7 +119,7 @@ class _AppointmentTabState extends State<AppointmentTab>
           const SizedBox(height: 2),
           Text(a.title, style: Theme.of(context).textTheme.titleMedium),
           const SizedBox(height: 2),
-          Text('${a.arriveAt} 도착 · ${a.place}',
+          Text('${a.arrivalLabel} 도착 · ${a.place}',
               style: const TextStyle(fontSize: 13, color: AppColors.subText)),
         ],
       ),
@@ -128,6 +130,19 @@ class _AppointmentTabState extends State<AppointmentTab>
   Widget _departureCountdown(ScheduleViewModel vm, Appointment a) {
     // P01 시스템 상태를 즉시 표시 · P08 화면에서 가장 큰 숫자는 "남은 출발 시간" 하나뿐
     final r = vm.chosenRoute;
+    if (r == null && a.recommended.durationMin == 0) {
+      return Container(
+        padding: const EdgeInsets.all(20),
+        decoration: BoxDecoration(
+          color: AppColors.surface,
+          borderRadius: BorderRadius.circular(20),
+        ),
+        child: const Text(
+          '출발 시각은 경로가 선택되면 표시됩니다.',
+          style: TextStyle(color: AppColors.subText),
+        ),
+      );
+    }
     final leaveIn = r?.leaveInMin ?? a.leaveInMin;
     final leaveAt = r?.departAt ?? a.leaveAt;
     final eta = r?.arriveAt ?? a.etaAt;
@@ -284,6 +299,7 @@ class _AppointmentTabState extends State<AppointmentTab>
   Widget _routeSummary(ScheduleViewModel vm, Appointment a) {
     // P07 바로 출발 가능, 비교는 한 단계 아래에서
     final r = vm.chosenRoute;
+    final hasRecommendation = r != null || a.recommended.durationMin > 0;
     final duration = r?.durationMin ?? a.recommended.durationMin;
     final transfers = r?.transfers ?? a.recommended.transfers;
     final walk = r?.walkMin ?? a.recommended.walkMin;
@@ -302,11 +318,19 @@ class _AppointmentTabState extends State<AppointmentTab>
                   child: Column(
                     crossAxisAlignment: CrossAxisAlignment.start,
                     children: [
-                      Text(r == null ? '추천 경로 · 최단시간순' : '선택한 경로',
+                      Text(
+                          !hasRecommendation
+                              ? '경로 미선택'
+                              : r == null
+                                  ? '추천 경로 · 최단시간순'
+                                  : '선택한 경로',
                           style: const TextStyle(
                               fontSize: 12, color: AppColors.subText)),
                       const SizedBox(height: 2),
-                      Text('$duration분 · 환승 $transfers회 · 도보 $walk분',
+                      Text(
+                          hasRecommendation
+                              ? '$duration분 · 환승 $transfers회 · 도보 $walk분'
+                              : '출발 시각은 경로 선택 후 확인할 수 있어요',
                           style: const TextStyle(
                               fontSize: 15, fontWeight: FontWeight.w700)),
                     ],

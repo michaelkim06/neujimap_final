@@ -143,11 +143,12 @@ class ScheduleViewModel extends ChangeNotifier {
     notifyListeners();
     try {
       final created = await _repo.createAppointment(draft);
+      _chosenRoute = null;
       if (_sample) {
         _sample = false;
         _appointments = [created];
       } else {
-        _appointments = [..._appointments, created];
+        _appointments = [created, ..._appointments];
       }
       _appointmentsFuture = Future.value(List.unmodifiable(_appointments));
       return created;

@@ -192,6 +192,65 @@ void main() {
     expect(find.text('DAY · 평일 (원본 코드)'), findsNothing);
   });
 
+  testWidgets('appointment form validates required fields', (tester) async {
+    tester.view.physicalSize = const Size(400, 800);
+    tester.view.devicePixelRatio = 1.0;
+    addTearDown(tester.view.reset);
+
+    final repo = FakeScheduleRepository();
+    await tester.pumpWidget(
+      NeujiMapApp(viewModel: ScheduleViewModel(repository: repo)),
+    );
+    await tester.pumpAndSettle();
+    await tester.tap(find.byTooltip('약속 추가'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('저장'));
+    await tester.pumpAndSettle();
+
+    expect(find.text('약속 제목을 입력해 주세요.'), findsOneWidget);
+    expect(find.text('약속 장소를 입력해 주세요.'), findsOneWidget);
+    expect(find.text('약속 날짜를 선택해 주세요.'), findsOneWidget);
+    expect(find.text('도착 시각을 선택해 주세요.'), findsOneWidget);
+    expect(repo.postCalls, 0);
+  });
+
+  testWidgets('appointment form posts and displays entered values',
+      (tester) async {
+    tester.view.physicalSize = const Size(400, 800);
+    tester.view.devicePixelRatio = 1.0;
+    addTearDown(tester.view.reset);
+
+    final repo = FakeScheduleRepository();
+    final vm = ScheduleViewModel(repository: repo);
+    await tester.pumpWidget(NeujiMapApp(viewModel: vm));
+    await tester.pumpAndSettle();
+    await tester.tap(find.byTooltip('약속 추가'));
+    await tester.pumpAndSettle();
+
+    await tester.enterText(
+        find.byKey(const Key('appointment-title')), '캡스톤 발표');
+    await tester.enterText(
+        find.byKey(const Key('appointment-place')), '공학관 301호');
+    await tester.tap(find.byKey(const Key('appointment-date-picker')));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('OK'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.byKey(const Key('appointment-time-picker')));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('OK'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('저장'));
+    await tester.pumpAndSettle();
+
+    expect(repo.postCalls, 1);
+    expect(vm.appointments.first.title, '캡스톤 발표');
+    expect(vm.appointments.first.place, '공학관 301호');
+    expect(vm.appointments.first.arriveDate, isNotNull);
+    expect(vm.appointments.first.arriveAt, matches(RegExp(r'^\d{2}:\d{2}$')));
+    expect(find.text('캡스톤 발표'), findsOneWidget);
+    expect(find.textContaining('일정을 저장했어요'), findsOneWidget);
+  });
+
   testWidgets(
       'Dark pattern comparison distinguishes repeated and honest refusal',
       (WidgetTester tester) async {
