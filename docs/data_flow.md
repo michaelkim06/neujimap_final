@@ -1,0 +1,86 @@
+# 늦지맵 데이터 흐름
+
+```mermaid
+flowchart TB
+  VM["Shared Provider: ScheduleViewModel"]
+  Api["Api"]
+  Server["json-server"]
+  Db["mock_server/db.json"]
+  Api -->|HTTP| Server --> Db
+
+  subgraph LT["실제 Line 2 막차 계산"]
+    User["사용자"]
+    Tab["LastTrainTab"]
+    Resolver["Line2ServiceDayResolver"]
+    Holidays["world_holidays: KR 달력"]
+    Unsupported["미지원 날짜 안내"]
+    Repo["AssetLine2TimetableRepository"]
+    Assets["앱 번들 CSV: DAY / SAT / END / 공란"]
+    Parser["CSV parser"]
+    Stations["선택 가능한 역 목록"]
+    Calculator["목적지 도착 검증 계산기"]
+    Result["막차 출발·도착 및 권장 출발 시각"]
+    Check["알람 설정 체크박스"]
+    AlarmService["AndroidLocalDepartureAlarmService"]
+    Notification["Android 로컬 알림"]
+
+    User -->|운행 날짜 선택| Tab
+    User -->|출발역·도착역·걷는 시간 입력| Tab
+    Tab --> Resolver
+    Holidays -->|검증된 공휴일 정보| Resolver
+    Resolver -->|평일 DAY / 토요일 SAT| VM
+    Resolver -->|일요일·공휴일·미검증 연도| Unsupported
+    VM -->|해당 분류 시간표 요청| Repo
+    Repo -->|rootBundle에서 읽기| Assets
+    Assets --> Parser
+    Parser -->|파싱 후 분류별 캐시| Repo
+    Repo -->|파싱된 시간표 레코드| VM
+    VM -->|역 목록 파생| Stations
+    Stations --> Tab
+    Tab -->|현재 시각과 계산 요청| VM
+    VM -->|시간표 레코드와 입력| Calculator
+    Calculator --> Result --> Tab
+    Result --> Check
+    Check -->|선택 시 권장 출발 시각 예약| VM
+    VM --> AlarmService
+    AlarmService -->|권한·예약 시각 확인| Notification
+  end
+
+  subgraph APPT["약속 생성"]
+    UserForm["사용자 입력"]
+    Form["AppointmentFormDialog"]
+    ScheduleRepo["HttpScheduleRepository"]
+    Updated["생성 결과를 약속 목록 상태에 반영"]
+
+    UserForm --> Form
+    Form -->|필수값 검증 후 draft 전달| VM
+    VM --> ScheduleRepo
+    ScheduleRepo -->|POST /appointments| Api
+    Server -->|생성한 약속 응답| VM
+    VM --> Updated
+  end
+
+  subgraph ROUTES["출발지와 무관한 데모 경로"]
+    Origin["출발지 설정: 주소 목록 GET"]
+    OriginState["Provider 출발지 상태: 표시 전용"]
+    RouteUI["경로 선택 화면"]
+
+    Origin -->|GET /addresses| Api
+    Origin -->|선택 결과| OriginState
+    RouteUI --> VM
+    VM -->|GET /routes?appointmentId=...&_sort=...| Api
+    Server -->|데모 경로 응답| RouteUI
+    RouteUI -->|경로 확정| VM
+    VM -->|PATCH /appointments/:id| Api
+  end
+```
+
+## 흐름 설명
+
+- **막차:** 사용자가 운행 날짜를 선택하면 `Line2ServiceDayResolver`가 한국 공휴일 정보를 확인해 평일 `DAY` 또는 토요일 `SAT`를 결정한다. 코드에서 검증 대상으로 둔 2024–2027년을 벗어나거나, 일요일·공휴일이면 계산을 지원하지 않는다. 선택된 분류의 CSV 자산을 앱에서 읽어 파싱하고 캐시한 뒤 역 목록과 시간표 레코드로 사용한다. 자산에는 `END`와 공란 분류도 포함되어 있지만, UI는 그 의미를 추측해 적용하지 않는다.
+- **계산 결과:** 사용자가 출발역과 도착역, 걷는 시간을 선택하면 계산기는 같은 Line 2 열차 운행 정보로 목적지 도착이 확인되는 직통 열차만 살핀다. 현재 시각에서 걷는 시간과 5분 안전 여유를 고려할 수 있는 가장 늦은 열차를 고르고, 열차 출발·목적지 도착·권장 출발 시각을 표시한다. 자정 이후 시각은 운행 기준 날짜의 시간 오프셋으로 유지한다.
+- **선택적 알람:** 결과 카드에서 알람을 켜면 권장 출발 시각을 Android 로컬 알림으로 예약한다. Android 알림 및 정확한 알람 권한이 필요하고, 지난 시각이나 지원되지 않는 플랫폼에서는 예약되지 않는다.
+- **약속 생성:** 입력 폼이 필수 항목을 검증한 후 `ScheduleViewModel` → `HttpScheduleRepository` → `Api` 순서로 `POST /appointments`를 보낸다. 서버 응답은 Provider의 약속 목록 상태에 반영된다.
+- **데모 경로:** 출발지 주소는 Provider에 표시용으로만 저장된다. 경로 화면은 `GET /routes`로 json-server의 고정 데모 자료를 조회하며, 요청에는 약속 ID와 정렬 기준만 포함되고 출발지는 전달되지 않는다. 경로 선택 변경은 약속에 PATCH로 저장될 수 있지만, 실제 길찾기나 출발지 기반 경로 계산을 의미하지 않는다.
+
+이 흐름에는 GPS, 지도 서비스, 실시간 지하철 API 또는 AI 음성 기능이 포함되지 않는다.
