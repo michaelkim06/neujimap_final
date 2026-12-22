@@ -1,8 +1,8 @@
-import 'dart:ui';
-
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 
+import 'package:neujimap_v2/data/line2_timetable_parser.dart';
+import 'package:neujimap_v2/data/line2_timetable_repository.dart';
 import 'package:neujimap_v2/main.dart';
 import 'package:neujimap_v2/models.dart';
 import 'package:neujimap_v2/schedule_repository.dart';
@@ -119,8 +119,21 @@ class FakeScheduleRepository implements ScheduleRepository {
   }
 }
 
+class FakeLine2TimetableRepository implements Line2TimetableRepository {
+  final List<Line2TimetableRecord> timetable;
+  final Object? error;
+
+  FakeLine2TimetableRepository(this.timetable, {this.error});
+
+  @override
+  Future<List<Line2TimetableRecord>> recordsFor(String weekTag) async {
+    if (error != null) throw error!;
+    return timetable.where((record) => record.weekTag == weekTag).toList();
+  }
+}
+
 void main() {
-  testWidgets('NeujiMapApp renders shared Provider appointment and last-train data',
+  testWidgets('NeujiMapApp renders shared Provider appointment and Line 2 form',
       (WidgetTester tester) async {
     tester.view.physicalSize = const Size(400, 800);
     tester.view.devicePixelRatio = 1.0;
@@ -138,8 +151,108 @@ void main() {
     // Switch to Last Train tab sharing the same ScheduleViewModel.
     await tester.tap(find.text('막차 모드'));
     await tester.pumpAndSettle();
-    expect(find.text('집 가는 막차 출발까지'), findsOneWidget);
-    expect(find.text('강남역 23:41 출발 · 마지막 연결 기준'), findsOneWidget);
+    expect(find.text('2호선 막차 찾기'), findsOneWidget);
+    expect(find.text('집 가는 막차 출발까지'), findsNothing);
+    expect(find.text('운행일 분류 (CSV 원본 WEEKTAG)'), findsOneWidget);
+  });
+
+  testWidgets('Line 2 form displays a destination-verified recommendation',
+      (WidgetTester tester) async {
+    tester.view.physicalSize = const Size(400, 800);
+    tester.view.devicePixelRatio = 1.0;
+    addTearDown(tester.view.reset);
+
+    final now = DateTime.now().toUtc().add(const Duration(hours: 9));
+    final serviceStart = DateTime.utc(now.year, now.month, now.day);
+    final departure = DateTime.utc(
+      serviceStart.year,
+      serviceStart.month,
+      serviceStart.day,
+      now.hour,
+      now.minute,
+    ).add(const Duration(minutes: 60));
+    final arrival = departure.add(const Duration(minutes: 8));
+    final timetable = [
+      _line2Record(
+        rowNumber: 1,
+        stationName: '출발역',
+        departureTime: _serviceTime(serviceStart, departure),
+      ),
+      _line2Record(
+        rowNumber: 2,
+        stationName: '도착역',
+        stt: _serviceTime(serviceStart, arrival),
+      ),
+    ];
+    final vm = ScheduleViewModel(
+      repository: FakeScheduleRepository(),
+      line2TimetableRepository: FakeLine2TimetableRepository(timetable),
+    );
+
+    await tester.pumpWidget(NeujiMapApp(viewModel: vm));
+    await tester.pumpAndSettle();
+    await _openLastTrainTab(tester);
+    await _selectDayCategory(tester);
+
+    await _chooseStation(tester, '출발역');
+    await _chooseStation(tester, '도착역');
+    await tester.ensureVisible(find.text('막차 확인'));
+    await tester.tap(find.text('막차 확인'));
+    await tester.pumpAndSettle();
+
+    expect(find.text('목적지까지 확인된 막차'), findsOneWidget);
+    expect(find.textContaining('열차 9876'), findsOneWidget);
+  });
+
+  testWidgets('Line 2 form reports missing local timetable data',
+      (WidgetTester tester) async {
+    tester.view.physicalSize = const Size(400, 800);
+    tester.view.devicePixelRatio = 1.0;
+    addTearDown(tester.view.reset);
+
+    final vm = ScheduleViewModel(
+      repository: FakeScheduleRepository(),
+      line2TimetableRepository: FakeLine2TimetableRepository(
+        const [],
+        error: StateError('missing asset'),
+      ),
+    );
+    await tester.pumpWidget(NeujiMapApp(viewModel: vm));
+    await tester.pumpAndSettle();
+    await _openLastTrainTab(tester);
+    await _selectDayCategory(tester);
+    await tester.pumpAndSettle();
+
+    expect(find.text('Line 2 시간표를 불러오지 못했습니다.'), findsOneWidget);
+    expect(find.textContaining('missing asset'), findsOneWidget);
+  });
+
+  testWidgets('Line 2 form validates walking time before calculation',
+      (WidgetTester tester) async {
+    tester.view.physicalSize = const Size(400, 800);
+    tester.view.devicePixelRatio = 1.0;
+    addTearDown(tester.view.reset);
+
+    final vm = ScheduleViewModel(
+      repository: FakeScheduleRepository(),
+      line2TimetableRepository: FakeLine2TimetableRepository(const []),
+    );
+    await tester.pumpWidget(NeujiMapApp(viewModel: vm));
+    await tester.pumpAndSettle();
+    await _openLastTrainTab(tester);
+    await _selectDayCategory(tester);
+    await tester.pumpAndSettle();
+
+    final walkingField = find.descendant(
+      of: find.byType(Form),
+      matching: find.byType(TextFormField),
+    );
+    await tester.enterText(walkingField, '');
+    await tester.ensureVisible(find.text('막차 확인'));
+    await tester.tap(find.text('막차 확인'));
+    await tester.pumpAndSettle();
+
+    expect(find.text('걷는 시간을 입력해 주세요.'), findsOneWidget);
   });
 
   testWidgets('Empty and error states render properly from ScheduleViewModel',
@@ -241,4 +354,56 @@ void main() {
     expect(appt.id, '1');
     expect(appt.toCreateJson().containsKey('id'), isFalse);
   });
+}
+
+Future<void> _chooseStation(WidgetTester tester, String station) async {
+  final field = find.byWidgetPredicate(
+    (widget) =>
+        widget is TextField &&
+        widget.decoration?.labelText == (station == '출발역' ? '출발역' : '도착역'),
+  );
+  await tester.enterText(field, station);
+  await tester.pumpAndSettle();
+  await tester.tap(find.text(station).last);
+  await tester.pumpAndSettle();
+}
+
+Future<void> _openLastTrainTab(WidgetTester tester) async {
+  await tester.tap(find.text('막차 모드'));
+  await tester.pumpAndSettle();
+}
+
+Future<void> _selectDayCategory(WidgetTester tester) async {
+  await tester.tap(find.byType(DropdownButtonFormField<String>));
+  await tester.pumpAndSettle();
+  await tester.tap(find.text('DAY · 평일 (원본 코드)').last);
+  await tester.pumpAndSettle();
+}
+
+Line2TimetableRecord _line2Record({
+  required int rowNumber,
+  required String stationName,
+  String stt = '',
+  String departureTime = '',
+}) =>
+    Line2TimetableRecord(
+      rowNumber: rowNumber,
+      lineCode: '2',
+      stationCode: '$rowNumber',
+      stationName: stationName,
+      weekTag: 'DAY',
+      directionTag: 'IN',
+      branchCode: '',
+      trainNumber: '9876',
+      stt: stt,
+      departureTime: departureTime,
+      startStationName: '출발역',
+      destinationStationName: '도착역',
+    );
+
+String _serviceTime(DateTime serviceStart, DateTime time) {
+  final offset = time.difference(serviceStart);
+  final hours = offset.inHours.toString().padLeft(2, '0');
+  final minutes = (offset.inMinutes % 60).toString().padLeft(2, '0');
+  return '$hours:$minutes:00';
 }

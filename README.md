@@ -22,7 +22,7 @@ v1 → v2 한 문장: **"길 찾기"에서 "언제 나갈지 알려주는 앱"�
 ## 실행 방법
 
 ```bash
-# 1) 가짜 데이터 서버 (GET 전용) — 터미널 1
+# 1) 가짜 데이터 서버 — 터미널 1
 npx json-server mock_server/db.json --port 3000
 
 # 2) 앱 — 터미널 2
@@ -31,6 +31,10 @@ flutter run -d chrome        # 가장 간단 (웹)
 # 안드로이드 에뮬레이터: 자동으로 http://10.0.2.2:3000 사용
 # 실제 기기: flutter run --dart-define=API_BASE=http://<PC의 IP>:3000
 ```
+
+Line 2 timetable assets are included under `assets/data/`. If the source CSV in
+`data/` is updated, regenerate the compact category files with
+`python tool/prepare_line2_assets.py` before building the app.
 
 > 안드로이드에서 `Cleartext HTTP traffic not permitted` 오류가 나면
 > `android/app/src/main/AndroidManifest.xml` 의 `<application>` 태그에
@@ -44,7 +48,7 @@ flutter run -d chrome        # 가장 간단 (웹)
 | S3 홈 · 막차 모드 | `lib/screens/last_train_tab.dart` | 모드 전환(SegmentedButton) + TabBarView 스와이프 |
 | S2 경로 선택 | `lib/screens/route_list.dart` | `Navigator.push` / `pop`, 확정 시 `showDialog` |
 | S4 출발지 설정 | `lib/screens/origin_sheet.dart` | `showModalBottomSheet` |
-| S5 로딩 · 오류 · 빈 상태 | `lib/widgets/state_views.dart` | 모든 GET 화면 공통 |
+| S5 로딩 · 오류 · 빈 상태 | `lib/widgets/state_views.dart` | API 화면 공통 |
 | S6 넓은 화면 | `lib/screens/home_screen.dart` | 폭 ≥ 600 이면 NavigationRail + 2단 |
 
 ## 상태 시연 방법 (데모 영상용)
@@ -60,9 +64,10 @@ flutter run -d chrome        # 가장 간단 (웹)
 
 ## 구현 범위 (가이드라인 준수)
 
-- **UI만 구현**: 카운트다운·도착 시각·경로는 모두 `db.json` 의 가짜 값. 실제 경로 계산·추천 알고리즘 없음
-- **GET 만 사용**: POST · PUT · DELETE · 영구 저장 없음 (출발지·경로 선택은 앱을 끄면 초기화)
-- **상태관리**: `setState` 만 사용. 여러 화면이 공유하는 값은 `// STATE:` 주석으로 **표시만** 했고 Provider · Riverpod · Bloc 은 구현하지 않음
+- 약속·경로 화면은 `db.json` 데모 데이터를 사용하며, 일정 생성·준비 상태·경로 선택은 json-server POST/PATCH 를 사용
+- 막차 화면은 `assets/data/` 의 실제 Line 2 CSV 추출본을 사용해 선택한 출발역에서 목적지까지 도착이 확인되는 직통 열차만 계산
+- **상태관리**: 화면 공유 데이터와 API 작업은 Provider 기반 `ScheduleViewModel` 에서 처리
+- Line 2 화면은 원본 `WEEKTAG` (`DAY`, `SAT`, `END`, 공란) 를 그대로 선택하며, `END` 와 공란의 의미는 추정하지 않음. 다른 노선·환승은 지원하지 않음
 - 실제 로그인 · 회원가입 · 결제 · 외부 유료 API · 실제 개인정보 없음
 - 지도 선택 화면은 디자인 가이드에 없으므로 만들지 않고 안내 다이얼로그만 표시
 - 코드 주석 `// P0x` = 닐슨 원칙 번호, 비즈니스 명칭은 가이드 글 · 셀프 논증과 동일
@@ -71,5 +76,5 @@ flutter run -d chrome        # 가장 간단 (웹)
 
 `모드 전환` · `출발지 칩` · `출발 카운트다운` · `준비 알림 타임라인` · `추천 경로 요약` ·
 `정렬 기준 칩` · `정렬 설명 줄` · `경로 카드 목록` · `경로 확정 버튼` ·
-`막차 카운트다운` · `출발 마감 배너` · `막차 연결 타임라인` · `놓쳤을 때 대안` · `막차 알림 토글` ·
+`원본 운행일 분류` · `출발역·도착역 검색` · `막차 확인 결과` ·
 `출발지 설정` · `빠른 출발지` · `주소 검색창` · `검색 결과 목록` · `대체 경로` · `출발지 확정`

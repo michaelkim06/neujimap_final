@@ -1,14 +1,22 @@
 import 'package:flutter/foundation.dart';
 
+import 'data/line2_last_train_calculator.dart';
+import 'data/line2_timetable_parser.dart';
+import 'data/line2_timetable_repository.dart';
 import 'models.dart';
 import 'schedule_repository.dart';
 
 /// 여러 화면(홈 · 약속 · 경로 선택 · 막차)이 공유하는 일정 상태 ViewModel
 class ScheduleViewModel extends ChangeNotifier {
   final ScheduleRepository _repo;
+  final Line2TimetableRepository _line2TimetableRepository;
 
-  ScheduleViewModel({ScheduleRepository? repository})
-      : _repo = repository ?? const HttpScheduleRepository() {
+  ScheduleViewModel({
+    ScheduleRepository? repository,
+    Line2TimetableRepository? line2TimetableRepository,
+  })  : _repo = repository ?? const HttpScheduleRepository(),
+        _line2TimetableRepository =
+            line2TimetableRepository ?? AssetLine2TimetableRepository() {
     _appointmentsFuture = _track(_loadAppointments(sample: false));
     _lastTrainFuture = _track(_repo.fetchLastTrain());
   }
@@ -73,6 +81,29 @@ class ScheduleViewModel extends ChangeNotifier {
     RouteSort sort,
   ) =>
       _repo.fetchRoutes(appointmentId, sort);
+
+  Future<List<Line2TimetableRecord>> fetchLine2Timetable(String weekTag) =>
+      _line2TimetableRepository.recordsFor(weekTag);
+
+  Future<Line2LastTrainRecommendation?> calculateLine2LastTrain({
+    required String originStation,
+    required String destinationStation,
+    required String weekTag,
+    required int walkingMinutes,
+    required DateTime serviceDayStart,
+    required DateTime now,
+  }) async {
+    final timetable = await _line2TimetableRepository.recordsFor(weekTag);
+    return calculateLastTrainRecommendation(
+      timetable: timetable,
+      originStation: originStation,
+      destinationStation: destinationStation,
+      weekTag: weekTag,
+      walkingMinutes: walkingMinutes,
+      serviceDayStart: serviceDayStart,
+      now: now,
+    );
+  }
 
   void setLastTrainAlarm(bool value) {
     _lastTrainAlarmOn = value;

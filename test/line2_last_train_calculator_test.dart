@@ -91,6 +91,52 @@ void main() {
     );
   });
 
+  test('weekday Sinchon to Konkuk University has a future verified train', () {
+    final serviceDayStart = DateTime.utc(2026, 12, 23);
+    final withoutCurrentTimeFilter = calculateLastTrainRecommendation(
+      timetable: weekdayRecords,
+      originStation: '신촌',
+      destinationStation: '건대입구',
+      weekTag: 'DAY',
+      walkingMinutes: 10,
+      serviceDayStart: serviceDayStart,
+      now: serviceDayStart,
+    );
+    final atCurrentTime = calculateLastTrainRecommendation(
+      timetable: weekdayRecords,
+      originStation: '신촌',
+      destinationStation: '건대입구',
+      weekTag: 'DAY',
+      walkingMinutes: 10,
+      serviceDayStart: serviceDayStart,
+      now: serviceDayStart.add(
+        const Duration(hours: 1, minutes: 44, seconds: 56),
+      ),
+    );
+
+    expect(withoutCurrentTimeFilter, isNotNull);
+    expect(atCurrentTime, isNotNull);
+    expect(atCurrentTime!.originRecord.rowNumber, 181885);
+    expect(atCurrentTime.originRecord.trainNumber, '2513');
+    expect(atCurrentTime.originRecord.directionTag, 'IN');
+    expect(atCurrentTime.originRecord.departureTime, '23:56:00');
+    expect(atCurrentTime.destinationRecord.rowNumber, 137462);
+    expect(atCurrentTime.destinationRecord.stt, '24:58:00');
+
+    final previousServiceDay = calculateLastTrainRecommendation(
+      timetable: weekdayRecords,
+      originStation: '신촌',
+      destinationStation: '건대입구',
+      weekTag: 'DAY',
+      walkingMinutes: 10,
+      serviceDayStart: DateTime.utc(2026, 12, 22),
+      now: serviceDayStart.add(
+        const Duration(hours: 1, minutes: 44, seconds: 56),
+      ),
+    );
+    expect(previousServiceDay, isNull);
+  });
+
   test('does not recommend an unsupported direct route or missed train', () {
     final serviceDayStart = DateTime.utc(2026, 12, 23);
     final now = serviceDayStart.add(const Duration(hours: 23));

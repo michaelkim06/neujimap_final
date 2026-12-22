@@ -1,5 +1,5 @@
 name: neujimap_v2
-description: 늦지맵 v2 — UX/UI 기획 중간 프로젝트 (UI만 구현)
+description: 늦지맵 v2 — 약속 일정과 서울 2호선 막차 계산
 publish_to: 'none'
 version: 1.0.0+1
 
@@ -10,7 +10,7 @@ dependencies:
   csv: ^8.1.0
   flutter:
     sdk: flutter
-  http: ^1.2.2 # 로컬 json-server GET 전용
+  http: ^1.2.2 # 로컬 json-server 연동
   provider: ^6.1.6
 
 dev_dependencies:
@@ -19,4 +19,6 @@ dev_dependencies:
   flutter_lints: ^4.0.0
 
 flutter:
+  assets:
+    - assets/data/
   uses-material-design: true

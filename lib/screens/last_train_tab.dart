@@ -1,12 +1,11 @@
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 import 'package:provider/provider.dart';
 
-import '../models.dart';
+import '../data/line2_last_train_calculator.dart';
 import '../schedule_view_model.dart';
 import '../theme.dart';
-import '../widgets/state_views.dart';
 
-/// S3 홈 · 막차 모드 — "몇 시까지 나가야 집에 갈 수 있지?"
 class LastTrainTab extends StatefulWidget {
   const LastTrainTab({super.key});
 
@@ -16,227 +15,447 @@ class LastTrainTab extends StatefulWidget {
 
 class _LastTrainTabState extends State<LastTrainTab>
     with AutomaticKeepAliveClientMixin {
+  static const _serviceCategories = <String, String>{
+    'DAY': 'DAY · 평일 (원본 코드)',
+    'SAT': 'SAT · 토요일 (원본 코드)',
+    'END': 'END · 의미 미확인 (원본 코드)',
+    '': 'WEEKTAG 공란 · 의미 미확인 (원본 값)',
+  };
+
+  final _formKey = GlobalKey<FormState>();
+  final _walkingController = TextEditingController(text: '10');
+  String? _weekTag;
+  String? _originStation;
+  String? _destinationStation;
+  DateTime _serviceDate = DateUtils.dateOnly(_seoulNow());
+  List<String> _stations = const [];
+  bool _loadingStations = false;
+  bool _calculating = false;
+  Object? _stationLoadError;
+  String? _inputMessage;
+  String? _calculationError;
+  Line2LastTrainRecommendation? _recommendation;
+
   @override
   bool get wantKeepAlive => true;
 
   @override
+  void dispose() {
+    _walkingController.dispose();
+    super.dispose();
+  }
+
+  Future<void> _selectServiceCategory(String? weekTag) async {
+    setState(() {
+      _weekTag = weekTag;
+      _stations = const [];
+      _originStation = null;
+      _destinationStation = null;
+      _stationLoadError = null;
+      _inputMessage = null;
+      _calculationError = null;
+      _recommendation = null;
+    });
+    if (weekTag != null) await _loadStations(weekTag);
+  }
+
+  Future<void> _loadStations(String weekTag) async {
+    setState(() {
+      _loadingStations = true;
+      _stationLoadError = null;
+    });
+    try {
+      final records =
+          await context.read<ScheduleViewModel>().fetchLine2Timetable(weekTag);
+      final stations =
+          records.map((record) => record.stationName).toSet().toList()..sort();
+      if (!mounted || _weekTag != weekTag) return;
+      setState(() {
+        _stations = stations;
+        _loadingStations = false;
+      });
+    } catch (error) {
+      if (!mounted || _weekTag != weekTag) return;
+      setState(() {
+        _stationLoadError = error;
+        _loadingStations = false;
+      });
+    }
+  }
+
+  Future<void> _selectServiceDate() async {
+    final seoulNow = _seoulNow();
+    final today = DateTime(seoulNow.year, seoulNow.month, seoulNow.day);
+    final yesterday = today.subtract(const Duration(days: 1));
+    final initialDate = _serviceDate.isBefore(yesterday)
+        ? yesterday
+        : _serviceDate.isAfter(today)
+            ? today
+            : _serviceDate;
+    final date = await showDatePicker(
+      context: context,
+      initialDate: initialDate,
+      firstDate: yesterday,
+      lastDate: today,
+      helpText: '운행 기준 날짜 선택',
+    );
+    if (date == null || !mounted) return;
+    setState(() {
+      _serviceDate = DateUtils.dateOnly(date);
+      _recommendation = null;
+      _calculationError = null;
+      _inputMessage = null;
+    });
+  }
+
+  void _clearCalculationState() {
+    _recommendation = null;
+    _inputMessage = null;
+    _calculationError = null;
+  }
+
+  Future<void> _calculate() async {
+    setState(() {
+      _inputMessage = null;
+      _calculationError = null;
+      _recommendation = null;
+    });
+    if (_weekTag == null) {
+      setState(() => _inputMessage = '운행일 분류를 먼저 선택해 주세요.');
+      return;
+    }
+    if (_loadingStations) return;
+    if (_stationLoadError != null) return;
+    if (!_formKey.currentState!.validate()) return;
+    if (_originStation == null || _destinationStation == null) {
+      setState(() => _inputMessage = '역 이름을 입력한 뒤 목록에서 선택해 주세요.');
+      return;
+    }
+    if (_originStation == _destinationStation) {
+      setState(() => _inputMessage = '출발역과 도착역을 다르게 선택해 주세요.');
+      return;
+    }
+
+    final walkingMinutes = int.parse(_walkingController.text);
+    final serviceDayStart =
+        DateTime.utc(_serviceDate.year, _serviceDate.month, _serviceDate.day);
+    setState(() => _calculating = true);
+    try {
+      final recommendation =
+          await context.read<ScheduleViewModel>().calculateLine2LastTrain(
+                originStation: _originStation!,
+                destinationStation: _destinationStation!,
+                weekTag: _weekTag!,
+                walkingMinutes: walkingMinutes,
+                serviceDayStart: serviceDayStart,
+                now: _seoulNow(),
+              );
+      if (!mounted) return;
+      setState(() {
+        _recommendation = recommendation;
+        if (recommendation == null) {
+          _inputMessage = '선택한 날짜와 운행일 분류에서 두 역을 직접 연결하는 이용 가능한 열차를 찾지 못했어요.';
+        }
+      });
+    } catch (error) {
+      if (!mounted) return;
+      setState(() => _calculationError = '시간표 계산에 실패했어요: $error');
+    } finally {
+      if (mounted) setState(() => _calculating = false);
+    }
+  }
+
+  @override
   Widget build(BuildContext context) {
     super.build(context);
-    final vm = context.watch<ScheduleViewModel>();
-    return FutureBuilder<LastTrain?>(
-      future: vm.lastTrainFuture,
-      builder: (context, snap) {
-        if (snap.connectionState != ConnectionState.done) {
-          return const LoadingView(message: '막차 시각 확인 중…');
-        }
-        if (snap.hasError) {
-          return ErrorView(
-            title: '막차 정보를 불러오지 못했어요',
-            onRetry: vm.retryLastTrain,
-          );
-        }
-        final t = snap.data;
-        if (t == null) {
-          return const EmptyView(
-            icon: Icons.nightlight_outlined,
-            title: '막차 정보가 없어요',
-            message: '출발지(집)를 등록하면\n집 가는 막차 시각을 알려드려요.',
-          );
-        }
-        return ListView(
-          padding: const EdgeInsets.fromLTRB(Gap.screen, 12, Gap.screen, 24),
-          children: [
-            _lastTrainCountdown(t),
-            const SizedBox(height: 14),
-            _leaveByBanner(t),
-            const SizedBox(height: 14),
-            _transferTimeline(t),
-            const SizedBox(height: 14),
-            _fallbacks(t),
-            const SizedBox(height: 4),
-            _alarmToggle(vm),
-          ],
-        );
-      },
-    );
-  }
-
-  // ① 막차 카운트다운 — Container(남색) + Text
-  Widget _lastTrainCountdown(LastTrain t) {
-    // P01 남은 시간 = 가장 큰 숫자 · P04 약속 모드와 같은 위치, 다른 색(남색)으로 모드 혼동 차단
-    final h = t.leaveInMin ~/ 60; // 표시용 단위 변환
-    final m = t.leaveInMin % 60;
-    final big = Theme.of(context)
-        .textTheme
-        .displayLarge!
-        .copyWith(color: Colors.white, fontSize: 56);
-    const unit = TextStyle(
-        fontSize: 20, fontWeight: FontWeight.w700, color: Colors.white);
-    return Semantics(
-      label: '집 가는 막차 출발까지 $h시간 $m분',
-      child: Container(
-        padding: const EdgeInsets.all(20),
-        decoration: BoxDecoration(
-          color: AppColors.night,
-          borderRadius: BorderRadius.circular(20),
-        ),
-        child: Column(
-          crossAxisAlignment: CrossAxisAlignment.start,
-          children: [
-            const Text('집 가는 막차 출발까지',
-                style: TextStyle(fontSize: 14, color: Colors.white)),
-            const SizedBox(height: 2),
-            Row(
-              crossAxisAlignment: CrossAxisAlignment.baseline,
-              textBaseline: TextBaseline.alphabetic,
-              children: [
-                if (h > 0) ...[
-                  Text('$h', style: big),
-                  const SizedBox(width: 4),
-                  const Text('시간', style: unit),
-                  const SizedBox(width: 10),
-                ],
-                Text('$m', style: big),
-                const SizedBox(width: 4),
-                const Text('분', style: unit),
-              ],
-            ),
-            const SizedBox(height: 10),
-            Text('${t.station} ${t.departAt} 출발 · 마지막 연결 기준',
-                style: const TextStyle(fontSize: 13.5, color: Colors.white)),
-          ],
-        ),
-      ),
-    );
-  }
-
-  // ② 출발 마감 배너 — MaterialBanner 스타일 Container
-  Widget _leaveByBanner(LastTrain t) {
-    // P05 막차를 놓치기 전에 경고
-    return Container(
-      padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 12),
-      decoration: BoxDecoration(
-        color: AppColors.urgentTint,
-        borderRadius: BorderRadius.circular(14),
-        border: Border.all(color: AppColors.urgentBorder),
-      ),
-      child: Row(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          const Icon(Icons.schedule, color: AppColors.urgent, size: 20),
-          const SizedBox(width: 10),
-          Expanded(
-            child: Text.rich(
-              TextSpan(children: [
-                TextSpan(
-                    text: '${t.leaveBy}까지',
-                    style: const TextStyle(fontWeight: FontWeight.w700)),
-                const TextSpan(text: ' 지금 있는 곳에서 나가야 막차를 탈 수 있어요'),
-              ]),
-              style: const TextStyle(fontSize: 14, color: Color(0xFF7A2A08)),
-            ),
-          ),
-        ],
-      ),
-    );
-  }
-
-  // ③ 막차 연결 타임라인 — Column + 커스텀 점·선
-  Widget _transferTimeline(LastTrain t) {
-    // P02 실제 이동 순서 그대로 · P06 가장 빡빡한 환승(병목)만 주황
-    return Container(
-      padding: const EdgeInsets.fromLTRB(16, 14, 16, 14),
-      decoration: cardBox(),
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          const Text('막차 연결',
-              style: TextStyle(fontSize: 13, fontWeight: FontWeight.w700)),
-          const SizedBox(height: 10),
-          for (var i = 0; i < t.steps.length; i++)
-            _timelineRow(t.steps[i], isLast: i == t.steps.length - 1),
-        ],
-      ),
-    );
-  }
-
-  Widget _timelineRow(LastTrainStep s, {required bool isLast}) {
-    return Row(
-      crossAxisAlignment: CrossAxisAlignment.start,
+    return ListView(
+      padding: const EdgeInsets.fromLTRB(Gap.screen, 16, Gap.screen, 24),
       children: [
-        Column(
-          children: [
-            const SizedBox(height: 5),
-            Container(
-              width: 10,
-              height: 10,
-              decoration: BoxDecoration(
-                shape: BoxShape.circle,
-                color: isLast ? Colors.white : AppColors.primary,
-                border: isLast
-                    ? Border.all(color: AppColors.text, width: 2)
-                    : null,
-              ),
-            ),
-            if (!isLast) Container(width: 2, height: 28, color: AppColors.line),
-          ],
+        Text('2호선 막차 찾기', style: Theme.of(context).textTheme.titleLarge),
+        const SizedBox(height: 6),
+        const Text(
+          '서울교통공사 운행시각표로 목적지까지 실제 운행하는 막차를 확인해요.',
+          style: TextStyle(color: AppColors.subText),
         ),
-        const SizedBox(width: 12),
-        Expanded(
-          child: Row(
-            children: [
-              Expanded(
-                  child: Text(s.label, style: const TextStyle(fontSize: 13.5))),
-              Text(s.time,
-                  style: TextStyle(
-                    fontSize: 13.5,
-                    fontWeight: FontWeight.w700,
-                    color: s.tight ? AppColors.urgent : AppColors.text,
-                  )),
-            ],
+        const SizedBox(height: 16),
+        _serviceCategoryField(),
+        const SizedBox(height: 8),
+        const Text(
+          'END와 공란은 CSV 원본 코드 그대로 표시하며 의미를 추정하지 않습니다.',
+          style: TextStyle(fontSize: 12, color: AppColors.subText),
+        ),
+        const SizedBox(height: 16),
+        OutlinedButton.icon(
+          onPressed: _selectServiceDate,
+          icon: const Icon(Icons.calendar_today_outlined),
+          label: Text('운행 기준 날짜: ${_formatDate(_serviceDate)}'),
+        ),
+        const SizedBox(height: 4),
+        const Text(
+          '자정 이후 열차를 찾을 때는 운행이 시작된 전날을 선택하세요.',
+          style: TextStyle(fontSize: 12, color: AppColors.subText),
+        ),
+        const SizedBox(height: 16),
+        if (_loadingStations)
+          const Padding(
+            padding: EdgeInsets.symmetric(vertical: 12),
+            child: LinearProgressIndicator(),
+          )
+        else if (_stationLoadError != null)
+          _loadErrorView()
+        else if (_stations.isNotEmpty) ...[
+          _stationField(
+            key: 'line2-origin-station-$_weekTag',
+            label: '출발역',
+            selectedStation: _originStation,
+            onChanged: (value) => setState(() {
+              _originStation = value;
+              _clearCalculationState();
+            }),
+          ),
+          const SizedBox(height: 12),
+          _stationField(
+            key: 'line2-destination-station-$_weekTag',
+            label: '도착역',
+            selectedStation: _destinationStation,
+            onChanged: (value) => setState(() {
+              _destinationStation = value;
+              _clearCalculationState();
+            }),
+          ),
+        ] else
+          const Text(
+            '운행일 분류를 선택하면 해당 원본 시간표의 역 목록을 불러옵니다.',
+            style: TextStyle(color: AppColors.subText),
+          ),
+        const SizedBox(height: 12),
+        Form(
+          key: _formKey,
+          child: TextFormField(
+            controller: _walkingController,
+            keyboardType: TextInputType.number,
+            inputFormatters: [FilteringTextInputFormatter.digitsOnly],
+            decoration: const InputDecoration(
+              labelText: '출발역까지 걷는 시간 (분)',
+              hintText: '예: 10',
+              border: OutlineInputBorder(),
+            ),
+            validator: (value) {
+              if (value == null || value.isEmpty) return '걷는 시간을 입력해 주세요.';
+              if (int.tryParse(value) == null) return '분 단위 숫자를 입력해 주세요.';
+              return null;
+            },
+            onChanged: (_) => setState(() {
+              _clearCalculationState();
+            }),
           ),
         ),
+        const SizedBox(height: 8),
+        const Text(
+          '계산에는 기본 안전 여유 5분이 포함됩니다.',
+          style: TextStyle(fontSize: 12, color: AppColors.subText),
+        ),
+        const SizedBox(height: 16),
+        FilledButton.icon(
+          onPressed:
+              _calculating || _loadingStations || _stationLoadError != null
+                  ? null
+                  : _calculate,
+          icon: _calculating
+              ? const SizedBox.square(
+                  dimension: 18,
+                  child: CircularProgressIndicator(strokeWidth: 2),
+                )
+              : const Icon(Icons.search),
+          label: Text(_calculating ? '시간표 확인 중…' : '막차 확인'),
+          style: FilledButton.styleFrom(
+            backgroundColor: AppColors.night,
+          ),
+        ),
+        if (_inputMessage != null) ...[
+          const SizedBox(height: 12),
+          _messageCard(_inputMessage!),
+        ],
+        if (_calculationError != null) ...[
+          const SizedBox(height: 12),
+          _messageCard(_calculationError!, isError: true),
+        ],
+        if (_recommendation != null) ...[
+          const SizedBox(height: 16),
+          _recommendationCard(_recommendation!),
+        ],
       ],
     );
   }
 
-  // ④ 놓쳤을 때 대안 — ExpansionTile
-  Widget _fallbacks(LastTrain t) {
-    // P09 실패해도 다음 행동 제시 · P08 평소엔 접어 둠
-    return Container(
-      decoration: cardBox(),
-      clipBehavior: Clip.antiAlias,
-      child: ExpansionTile(
-        shape: const Border(),
-        collapsedShape: const Border(),
-        title: const Text('막차를 놓치면? 심야버스·택시 대안',
-            style: TextStyle(fontSize: 14, fontWeight: FontWeight.w500)),
-        children: [
-          for (final f in t.fallbacks)
-            Material(
-              type: MaterialType.transparency,
-              child: ListTile(
-                dense: true,
-                title: Text(f.label,
-                    style: const TextStyle(fontWeight: FontWeight.w700)),
-                subtitle: Text(f.detail),
+  Widget _serviceCategoryField() => DropdownButtonFormField<String>(
+        initialValue: _weekTag,
+        isExpanded: true,
+        decoration: const InputDecoration(
+          labelText: '운행일 분류 (CSV 원본 WEEKTAG)',
+          border: OutlineInputBorder(),
+        ),
+        items: _serviceCategories.entries
+            .map(
+              (entry) => DropdownMenuItem(
+                value: entry.key,
+                child: Text(entry.value, overflow: TextOverflow.ellipsis),
               ),
+            )
+            .toList(),
+        onChanged: _selectServiceCategory,
+      );
+
+  Widget _stationField({
+    required String key,
+    required String label,
+    required String? selectedStation,
+    required ValueChanged<String?> onChanged,
+  }) {
+    return Autocomplete<String>(
+      key: ValueKey(key),
+      initialValue: TextEditingValue(text: selectedStation ?? ''),
+      optionsBuilder: (value) {
+        final query = value.text.trim();
+        if (query.isEmpty) return _stations;
+        return _stations.where((station) => station.contains(query));
+      },
+      onSelected: (station) => onChanged(station),
+      fieldViewBuilder: (context, controller, focusNode, onFieldSubmitted) =>
+          TextField(
+        controller: controller,
+        focusNode: focusNode,
+        decoration: InputDecoration(
+          labelText: label,
+          hintText: '역 이름 검색 후 목록에서 선택',
+          border: const OutlineInputBorder(),
+          suffixIcon: const Icon(Icons.train_outlined),
+        ),
+        onChanged: (_) => onChanged(null),
+      ),
+    );
+  }
+
+  Widget _loadErrorView() => Container(
+        padding: const EdgeInsets.all(14),
+        decoration: cardBox(border: AppColors.urgentBorder),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            const Text(
+              'Line 2 시간표를 불러오지 못했습니다.',
+              style: TextStyle(fontWeight: FontWeight.w700),
             ),
+            const SizedBox(height: 4),
+            Text('오류: $_stationLoadError',
+                style: const TextStyle(fontSize: 12, color: AppColors.subText)),
+            TextButton(
+              onPressed:
+                  _weekTag == null ? null : () => _loadStations(_weekTag!),
+              child: const Text('다시 시도'),
+            ),
+          ],
+        ),
+      );
+
+  Widget _messageCard(String message, {bool isError = false}) => Container(
+        padding: const EdgeInsets.all(12),
+        decoration: BoxDecoration(
+          color: isError ? AppColors.urgentTint : AppColors.surface,
+          borderRadius: BorderRadius.circular(12),
+          border: Border.all(
+            color: isError ? AppColors.urgentBorder : AppColors.line,
+          ),
+        ),
+        child: Text(message),
+      );
+
+  Widget _recommendationCard(Line2LastTrainRecommendation recommendation) {
+    final serviceStart =
+        DateTime.utc(_serviceDate.year, _serviceDate.month, _serviceDate.day);
+    return Container(
+      padding: const EdgeInsets.all(16),
+      decoration: BoxDecoration(
+        color: AppColors.night,
+        borderRadius: BorderRadius.circular(16),
+      ),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          const Text(
+            '목적지까지 확인된 막차',
+            style: TextStyle(color: Colors.white, fontWeight: FontWeight.w700),
+          ),
+          const SizedBox(height: 12),
+          _resultRow(
+            '출발',
+            '${recommendation.originRecord.stationName} '
+                '${_formatTime(recommendation.trainDepartureAt, serviceStart)}',
+          ),
+          _resultRow(
+            '도착',
+            '${recommendation.destinationRecord.stationName} '
+                '${_formatTime(recommendation.destinationArrivalAt, serviceStart)}',
+          ),
+          const Divider(color: Colors.white30, height: 24),
+          _resultRow(
+            '권장 출발 시각',
+            _formatTime(recommendation.recommendedLeaveAt, serviceStart),
+            emphasize: true,
+          ),
+          const SizedBox(height: 8),
+          Text(
+            '열차 ${recommendation.originRecord.trainNumber} · '
+            '${_serviceCategories[_weekTag] ?? _weekTag} · 걷는 시간과 안전 여유 5분 포함',
+            style: const TextStyle(color: Colors.white70, fontSize: 12),
+          ),
         ],
       ),
     );
   }
 
-  // ⑤ 막차 알림 토글 — SwitchListTile
-  Widget _alarmToggle(ScheduleViewModel vm) {
-    // P03 켜고 끄기 자유 (화면 표시만, 실제 알림 X)
-    return SwitchListTile(
-      contentPadding: const EdgeInsets.symmetric(horizontal: 4),
-      title: const Text('출발 30분 · 10분 전 알림', style: TextStyle(fontSize: 14)),
-      value: vm.lastTrainAlarmOn,
-      activeThumbColor: Colors.white,
-      activeTrackColor: AppColors.primary,
-      onChanged: vm.setLastTrainAlarm,
-    );
+  Widget _resultRow(String label, String value, {bool emphasize = false}) =>
+      Padding(
+        padding: const EdgeInsets.symmetric(vertical: 4),
+        child: Row(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            SizedBox(
+              width: 112,
+              child: Text(label,
+                  style: const TextStyle(color: Colors.white70, fontSize: 13)),
+            ),
+            Expanded(
+              child: Text(
+                value,
+                style: TextStyle(
+                  color: Colors.white,
+                  fontSize: emphasize ? 17 : 14,
+                  fontWeight: FontWeight.w700,
+                ),
+              ),
+            ),
+          ],
+        ),
+      );
+
+  String _formatDate(DateTime date) =>
+      '${date.year}년 ${date.month}월 ${date.day}일';
+
+  String _formatTime(DateTime time, DateTime serviceStart) {
+    final timeDate = DateTime.utc(time.year, time.month, time.day);
+    final serviceDate =
+        DateTime.utc(serviceStart.year, serviceStart.month, serviceStart.day);
+    final dayOffset = timeDate.difference(serviceDate).inDays;
+    final clock =
+        '${time.hour.toString().padLeft(2, '0')}:${time.minute.toString().padLeft(2, '0')}';
+    final dayLabel = dayOffset > 0
+        ? ' (다음 날)'
+        : dayOffset < 0
+            ? ' (전날)'
+            : '';
+    return '$clock$dayLabel';
   }
 }
+
+DateTime _seoulNow() => DateTime.now().toUtc().add(const Duration(hours: 9));
