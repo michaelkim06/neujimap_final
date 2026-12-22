@@ -44,7 +44,7 @@ class RouteListScreen extends StatelessWidget {
                     style: TextStyle(fontSize: 18, fontWeight: FontWeight.w700),
                   ),
                   Text(
-                    '${vm.originLabel} → ${appointment.place} · ${appointment.arrivalLabel} 도착',
+                    '${appointment.place} · ${appointment.arrivalLabel} 도착 · 데모 경로',
                     style:
                         const TextStyle(fontSize: 12, color: AppColors.subText),
                   ),
@@ -134,6 +134,20 @@ class _RouteListPaneState extends State<RouteListPane> {
             child: Text('경로 선택',
                 style: TextStyle(fontSize: 17, fontWeight: FontWeight.w700)),
           ),
+        Padding(
+          padding: const EdgeInsets.fromLTRB(Gap.screen, 8, Gap.screen, 0),
+          child: Container(
+            padding: const EdgeInsets.all(12),
+            decoration: BoxDecoration(
+              color: AppColors.urgentTint,
+              borderRadius: BorderRadius.circular(10),
+            ),
+            child: const Text(
+              '데모 경로입니다. 선택한 출발지와 무관하며 실제 이동 시간으로 사용할 수 없습니다.',
+              style: TextStyle(fontSize: 12, color: AppColors.text),
+            ),
+          ),
+        ),
         Padding(
           padding: const EdgeInsets.fromLTRB(Gap.screen, 14, Gap.screen, 0),
           child: _sortChips(),

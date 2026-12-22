@@ -259,7 +259,7 @@ class Address {
 
 /// 출발지 설정(S4)이 닫힐 때 돌려주는 값
 class OriginResult {
-  final String label; // 집 · 학교 · 현재 위치
+  final String label; // 집 · 학교 · 검색한 주소
   final Address? address;
   const OriginResult(this.label, this.address);
 }

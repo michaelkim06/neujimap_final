@@ -85,10 +85,10 @@ class _AppointmentTabState extends State<AppointmentTab>
   Widget _originChip(ScheduleViewModel vm) {
     // P05 출발지가 틀리면 모든 계산이 틀림 → 상단에 항상 노출, 미등록이면 주황으로 경고
     final address = vm.originAddress;
-    final missing = address == null && vm.originLabel != '현재 위치';
+    final missing = address == null;
     final text = missing
         ? '출발지: ${vm.originLabel} · 등록 필요'
-        : '출발지: ${vm.originLabel}${address != null ? ' · ${address.road}' : ''}';
+        : '출발지: ${vm.originLabel} · ${address.road}';
     return Align(
       alignment: Alignment.centerLeft,
       child: ActionChip(
@@ -138,7 +138,7 @@ class _AppointmentTabState extends State<AppointmentTab>
           borderRadius: BorderRadius.circular(20),
         ),
         child: const Text(
-          '출발 시각은 경로가 선택되면 표시됩니다.',
+          '실제 출발지 기반 경로와 출발 시각 계산은 지원하지 않습니다.',
           style: TextStyle(color: AppColors.subText),
         ),
       );
@@ -162,6 +162,11 @@ class _AppointmentTabState extends State<AppointmentTab>
           child: Column(
             crossAxisAlignment: CrossAxisAlignment.start,
             children: [
+              const Text(
+                '데모 경로 · 선택한 출발지는 반영되지 않아요',
+                style: TextStyle(fontSize: 12, fontWeight: FontWeight.w700),
+              ),
+              const SizedBox(height: 8),
               const Text('출발까지', style: TextStyle(fontSize: 14)),
               const SizedBox(height: 2),
               Row(
@@ -321,9 +326,7 @@ class _AppointmentTabState extends State<AppointmentTab>
                       Text(
                           !hasRecommendation
                               ? '경로 미선택'
-                              : r == null
-                                  ? '추천 경로 · 최단시간순'
-                                  : '선택한 경로',
+                              : '데모 경로 · 출발지 미반영',
                           style: const TextStyle(
                               fontSize: 12, color: AppColors.subText)),
                       const SizedBox(height: 2),

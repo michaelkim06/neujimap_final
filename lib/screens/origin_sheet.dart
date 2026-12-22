@@ -29,10 +29,9 @@ class OriginSheet extends StatefulWidget {
 }
 
 class _OriginSheetState extends State<OriginSheet> {
-  static const _quickOrigins = ['집', '학교', '현재 위치'];
+  static const _quickOrigins = ['집', '학교'];
 
-  late String _label =
-      widget.initialLabel == '현재 위치' ? '집' : widget.initialLabel;
+  late String _label = widget.initialLabel;
   final _controller = TextEditingController();
   // STATE: 검색어 · 고른 주소 → 주소 검색창(②) · 검색 결과 목록(③) · 출발지 확정(⑤) (시트 안 setState)
   String _query = '';
@@ -73,6 +72,11 @@ class _OriginSheetState extends State<OriginSheet> {
               ),
               const SizedBox(height: 4),
               _quickChips(),
+              const SizedBox(height: 6),
+              const Text(
+                '선택한 출발지는 표시용입니다. 경로는 데모 데이터라 반영되지 않아요.',
+                style: TextStyle(fontSize: 12, color: AppColors.subText),
+              ),
               const SizedBox(height: 14),
               _searchField(),
               const SizedBox(height: 8),
@@ -119,12 +123,7 @@ class _OriginSheetState extends State<OriginSheet> {
               fontWeight: _label == q ? FontWeight.w700 : FontWeight.w400,
             ),
             onSelected: (_) {
-              if (q == '현재 위치') {
-                // 위치 권한·GPS 는 쓰지 않음 — 라벨만 바꿔 돌려준다 (가짜 결과)
-                Navigator.pop(context, const OriginResult('현재 위치', null));
-              } else {
-                setState(() => _label = q);
-              }
+              setState(() => _label = q);
             },
           ),
       ],
@@ -172,7 +171,7 @@ class _OriginSheetState extends State<OriginSheet> {
               textAlign: TextAlign.center,
               style: TextStyle(color: AppColors.subText)),
           const SizedBox(height: 16),
-          _mapFallbackButton(primary: false),
+          _mapUnavailableNotice(),
         ],
       );
     }
@@ -198,7 +197,7 @@ class _OriginSheetState extends State<OriginSheet> {
               textAlign: TextAlign.center,
               style: TextStyle(fontSize: 12.5, color: AppColors.subText)),
           const SizedBox(height: 16),
-          _mapFallbackButton(primary: true),
+          _mapUnavailableNotice(),
         ],
       );
     }
@@ -225,7 +224,7 @@ class _OriginSheetState extends State<OriginSheet> {
             onTap: () => setState(() => _picked = a),
           ),
         const SizedBox(height: 8),
-        _mapFallbackButton(primary: false),
+        _mapUnavailableNotice(),
       ],
     );
   }
@@ -247,39 +246,12 @@ class _OriginSheetState extends State<OriginSheet> {
     );
   }
 
-  // ④ 대체 경로 — OutlinedButton (결과 0건이면 FilledButton 으로 승격)
-  Widget _mapFallbackButton({required bool primary}) {
-    // P09 P03 검색이 안 돼도 막히지 않음
-    const label = '찾는 주소가 없나요? 지도에서 직접 고르기';
-    if (primary) {
-      return FilledButton(
-        onPressed: _mapNotice,
-        child: const Text('지도에서 직접 고르기'),
-      );
-    }
-    return OutlinedButton(
-      style: OutlinedButton.styleFrom(
-        minimumSize: const Size.fromHeight(44),
-        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
-      ),
-      onPressed: _mapNotice,
-      child: const Text(label),
-    );
-  }
-
-  // 지도 화면은 디자인 가이드(S1–S6)에 없으므로 만들지 않고 안내만 한다
-  void _mapNotice() {
-    showDialog<void>(
-      context: context,
-      builder: (ctx) => AlertDialog(
-        title: const Text('지도에서 고르기'),
-        content: const Text('이 기능은 이번 데모에서 열리지 않아요.\n검색창에 도로명 + 건물번호로 입력해 주세요.'),
-        actions: [
-          TextButton(
-            onPressed: () => Navigator.pop(ctx),
-            child: const Text('확인'),
-          ),
-        ],
+  Widget _mapUnavailableNotice() {
+    return const Padding(
+      padding: EdgeInsets.symmetric(horizontal: 8, vertical: 8),
+      child: Text(
+        '지도 선택은 지원하지 않습니다. 주소 검색 결과를 선택해 주세요.',
+        style: TextStyle(fontSize: 12, color: AppColors.subText),
       ),
     );
   }

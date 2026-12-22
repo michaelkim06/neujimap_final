@@ -576,6 +576,13 @@ void main() {
     await tester.pumpAndSettle();
     expect(find.text('경로 선택'), findsOneWidget);
     expect(
+      find.text(
+        '데모 경로입니다. 선택한 출발지와 무관하며 실제 이동 시간으로 사용할 수 없습니다.',
+      ),
+      findsOneWidget,
+    );
+    expect(find.textContaining('집 →'), findsNothing);
+    expect(
       find.byWidgetPredicate(
         (widget) => widget is Hero && widget.tag == neujimapBrandHeroTag,
       ),
@@ -589,7 +596,8 @@ void main() {
 
     expect(repo.patchCalls, 1);
     expect(vm.chosenRoute?.id, '2');
-    expect(find.text('선택한 경로'), findsOneWidget);
+    expect(find.text('데모 경로 · 출발지 미반영'), findsOneWidget);
+    expect(find.text('47분 · 환승 2회 · 도보 5분'), findsOneWidget);
   });
 
   test('ScheduleViewModel POST createSchedule and PATCH togglePrepStep',
