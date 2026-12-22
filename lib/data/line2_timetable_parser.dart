@@ -15,8 +15,8 @@ const _line2Headers = [
   'ED_STT_NM',
 ];
 
-/// A station departure as represented by one source CSV row.
-class Line2Departure {
+/// A Line 2 station record from one raw WEEKTAG schedule.
+class Line2TimetableRecord {
   final int rowNumber;
   final String lineCode;
   final String stationCode;
@@ -30,7 +30,7 @@ class Line2Departure {
   final String startStationName;
   final String destinationStationName;
 
-  const Line2Departure({
+  const Line2TimetableRecord({
     required this.rowNumber,
     required this.lineCode,
     required this.stationCode,
@@ -61,13 +61,46 @@ class Line2Departure {
       ];
 }
 
-/// Streams Line 2 departures for one station and one raw WEEKTAG value.
+/// A station record whose source EDT field contains a departure time.
+class Line2Departure extends Line2TimetableRecord {
+  const Line2Departure({
+    required super.rowNumber,
+    required super.lineCode,
+    required super.stationCode,
+    required super.stationName,
+    required super.weekTag,
+    required super.directionTag,
+    required super.branchCode,
+    required super.trainNumber,
+    required super.stt,
+    required super.departureTime,
+    required super.startStationName,
+    required super.destinationStationName,
+  });
+
+  Line2Departure.fromRecord(Line2TimetableRecord record)
+      : super(
+          rowNumber: record.rowNumber,
+          lineCode: record.lineCode,
+          stationCode: record.stationCode,
+          stationName: record.stationName,
+          weekTag: record.weekTag,
+          directionTag: record.directionTag,
+          branchCode: record.branchCode,
+          trainNumber: record.trainNumber,
+          stt: record.stt,
+          departureTime: record.departureTime,
+          startStationName: record.startStationName,
+          destinationStationName: record.destinationStationName,
+        );
+}
+
+/// Streams Line 2 rows for the exact raw WEEKTAG value.
 ///
 /// A leading UTF-8 BOM is accepted. Times are kept verbatim, so values such as
 /// `24:10:00` are not rolled over to the next day.
-Stream<Line2Departure> parseLine2Departures(
+Stream<Line2TimetableRecord> parseLine2TimetableRecords(
   Stream<String> csvChunks, {
-  required String stationName,
   required String weekTag,
 }) async* {
   var csvRowIndex = 0;
@@ -92,10 +125,7 @@ Stream<Line2Departure> parseLine2Departures(
         'found ${fields.length}.',
       );
     }
-    if (fields[1] != '2' ||
-        fields[3] != stationName ||
-        fields[4] != weekTag ||
-        fields[9].isEmpty) {
+    if (fields[1] != '2' || fields[4] != weekTag) {
       continue;
     }
 
@@ -104,7 +134,7 @@ Stream<Line2Departure> parseLine2Departures(
       throw FormatException('Invalid ROWNUM on CSV row $csvRowIndex.');
     }
 
-    yield Line2Departure(
+    yield Line2TimetableRecord(
       rowNumber: sourceRowNumber,
       lineCode: fields[1],
       stationCode: fields[2],
@@ -122,6 +152,20 @@ Stream<Line2Departure> parseLine2Departures(
 
   if (!hasHeader) {
     throw const FormatException('Timetable CSV is empty.');
+  }
+}
+
+/// Streams actual EDT departures for one station and raw WEEKTAG value.
+Stream<Line2Departure> parseLine2Departures(
+  Stream<String> csvChunks, {
+  required String stationName,
+  required String weekTag,
+}) async* {
+  await for (final record
+      in parseLine2TimetableRecords(csvChunks, weekTag: weekTag)) {
+    if (record.stationName == stationName && record.departureTime.isNotEmpty) {
+      yield Line2Departure.fromRecord(record);
+    }
   }
 }
 
