@@ -5,13 +5,14 @@ import '../models.dart';
 import '../schedule_view_model.dart';
 import '../theme.dart';
 import 'appointment_tab.dart';
+import 'dark_pattern_comparison_screen.dart';
 import 'last_train_tab.dart';
 import 'origin_sheet.dart';
 import 'route_list.dart';
 
-enum Mode { appointment, lastTrain }
+enum Mode { appointment, lastTrain, darkPattern }
 
-/// 홈 — 폭 < 600: S1/S3 (모드 전환 + TabBarView) · 폭 ≥ 600: S6 2단 배치
+/// 홈 — 폭 < 600: S1/S3/S7 (모드 전환 + TabBarView) · 폭 ≥ 600: S6 2단 배치
 class HomeScreen extends StatefulWidget {
   const HomeScreen({super.key});
 
@@ -21,7 +22,9 @@ class HomeScreen extends StatefulWidget {
 
 class _HomeScreenState extends State<HomeScreen>
     with SingleTickerProviderStateMixin {
-  late final TabController _tab = TabController(length: 2, vsync: this);
+  late final TabController _tab = TabController(length: 3, vsync: this);
+  bool _honestVersionSelected = false;
+  bool _honestPromptDismissed = false;
 
   @override
   void initState() {
@@ -94,6 +97,16 @@ class _HomeScreenState extends State<HomeScreen>
         onOpenRoutes: wide ? null : _openRoutes,
       );
 
+  DarkPatternComparisonScreen _darkPatternScreen() =>
+      DarkPatternComparisonScreen(
+        honestVersionSelected: _honestVersionSelected,
+        honestPromptDismissed: _honestPromptDismissed,
+        onVersionChanged: (value) =>
+            setState(() => _honestVersionSelected = value),
+        onDismissHonestPrompt: () =>
+            setState(() => _honestPromptDismissed = true),
+      );
+
   @override
   Widget build(BuildContext context) {
     final vm = context.watch<ScheduleViewModel>();
@@ -108,7 +121,7 @@ class _HomeScreenState extends State<HomeScreen>
     );
   }
 
-  // ───────── 폰 (S1 · S3) ─────────
+  // ───────── 폰 (S1 · S3 · S7) ─────────
   Widget _phoneLayout(ScheduleViewModel vm) {
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
@@ -138,6 +151,7 @@ class _HomeScreenState extends State<HomeScreen>
             children: [
               _appointmentTab(vm, wide: false),
               const LastTrainTab(),
+              _darkPatternScreen(),
             ],
           ),
         ),
@@ -154,6 +168,7 @@ class _HomeScreenState extends State<HomeScreen>
       segments: const [
         ButtonSegment(value: Mode.appointment, label: Text('약속 모드')),
         ButtonSegment(value: Mode.lastTrain, label: Text('막차 모드')),
+        ButtonSegment(value: Mode.darkPattern, label: Text('다크패턴 비교')),
       ],
       selected: {_mode},
       showSelectedIcon: false,
@@ -199,6 +214,8 @@ class _HomeScreenState extends State<HomeScreen>
                 icon: Icon(Icons.schedule), label: Text('약속')),
             NavigationRailDestination(
                 icon: Icon(Icons.nightlight_outlined), label: Text('막차')),
+            NavigationRailDestination(
+                icon: Icon(Icons.compare_arrows), label: Text('다크패턴 비교')),
           ],
         ),
         const VerticalDivider(width: 1),
@@ -207,12 +224,21 @@ class _HomeScreenState extends State<HomeScreen>
           SizedBox(width: 420, child: _appointmentTab(vm, wide: true)),
           const VerticalDivider(width: 1),
           Expanded(child: _routePane(vm)),
-        ] else
+        ] else if (_mode == Mode.lastTrain)
           Expanded(
             child: Center(
               child: ConstrainedBox(
                 constraints: const BoxConstraints(maxWidth: 560),
                 child: const LastTrainTab(),
+              ),
+            ),
+          )
+        else
+          Expanded(
+            child: Center(
+              child: ConstrainedBox(
+                constraints: const BoxConstraints(maxWidth: 560),
+                child: _darkPatternScreen(),
               ),
             ),
           ),

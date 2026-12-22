@@ -50,6 +50,7 @@ Line 2 timetable assets are included under `assets/data/`. If the source CSV in
 | S4 출발지 설정 | `lib/screens/origin_sheet.dart` | `showModalBottomSheet` |
 | S5 로딩 · 오류 · 빈 상태 | `lib/widgets/state_views.dart` | API 화면 공통 |
 | S6 넓은 화면 | `lib/screens/home_screen.dart` | 폭 ≥ 600 이면 NavigationRail + 2단 |
+| S7 다크패턴 비교 | `lib/screens/dark_pattern_comparison_screen.dart` | 반복 간섭의 교육용 시뮬레이션 |
 
 ## 상태 시연 방법 (데모 영상용)
 
@@ -67,6 +68,7 @@ Line 2 timetable assets are included under `assets/data/`. If the source CSV in
 - 약속·경로 화면은 `db.json` 데모 데이터를 사용하며, 일정 생성·준비 상태·경로 선택은 json-server POST/PATCH 를 사용
 - 막차 화면은 `assets/data/` 의 실제 Line 2 CSV 추출본을 사용해 선택한 출발역에서 목적지까지 도착이 확인되는 직통 열차만 계산
 - 막차 결과의 알람은 Android 로컬 알림으로 권장 출발 시각에 예약하며, 알림 및 정확한 알람 권한이 필요함 (웹에서는 미지원)
+- 다크패턴 비교 화면은 반복 간섭(나깅)의 예시와 정직한 버전을 비교하는 교육용 시뮬레이션이며, 실제 알람을 설정하지 않음
 - **상태관리**: 화면 공유 데이터와 API 작업은 Provider 기반 `ScheduleViewModel` 에서 처리
 - Line 2 화면은 검증된 한국 공휴일 달력(2024–2027)을 기준으로 평일은 `DAY`, 토요일은 `SAT` 시간표를 자동 선택. 일요일·공휴일·공휴일 데이터 미지원 연도는 계산하지 않으며 `END` 와 공란의 의미는 추정하지 않음
 - 실제 로그인 · 회원가입 · 결제 · 외부 유료 API · 실제 개인정보 없음

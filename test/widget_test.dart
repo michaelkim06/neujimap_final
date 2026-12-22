@@ -189,6 +189,90 @@ void main() {
     expect(find.text('DAY · 평일 (원본 코드)'), findsNothing);
   });
 
+  testWidgets(
+      'Dark pattern comparison distinguishes repeated and honest refusal',
+      (WidgetTester tester) async {
+    tester.view.physicalSize = const Size(400, 900);
+    tester.view.devicePixelRatio = 1.0;
+    addTearDown(tester.view.reset);
+
+    await tester.pumpWidget(
+      NeujiMapApp(
+          viewModel: ScheduleViewModel(repository: FakeScheduleRepository())),
+    );
+    await tester.pumpAndSettle();
+    await _openMainMode(tester, '다크패턴 비교');
+
+    expect(find.text('교육용 시뮬레이션'), findsOneWidget);
+    expect(find.text('막차 알람을 설정하시겠어요?'), findsOneWidget);
+
+    await tester.tap(find.text('괜찮아요'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('괜찮아요'));
+    await tester.pumpAndSettle();
+    expect(find.text('막차 알람을 설정하시겠어요?'), findsOneWidget);
+
+    await tester.tap(find.text('정직한 버전 (○)').first);
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('괜찮아요'));
+    await tester.pumpAndSettle();
+    expect(find.text('막차 알람을 설정하시겠어요?'), findsNothing);
+
+    await _openMainMode(tester, '약속 모드');
+    await _openMainMode(tester, '다크패턴 비교');
+    expect(find.text('요청을 닫았어요. 이 데모 세션에서는 다시 표시하지 않습니다.'), findsOneWidget);
+    expect(find.text('막차 알람을 설정하시겠어요?'), findsNothing);
+
+    await tester.tap(find.text('다크패턴 예시 (×)').first);
+    await tester.pumpAndSettle();
+    expect(find.text('막차 알람을 설정하시겠어요?'), findsOneWidget);
+    await tester.tap(find.text('괜찮아요'));
+    await tester.pumpAndSettle();
+    expect(find.text('막차 알람을 설정하시겠어요?'), findsOneWidget);
+
+    await tester.tap(find.text('정직한 버전 (○)').first);
+    await tester.pumpAndSettle();
+    expect(find.text('막차 알람을 설정하시겠어요?'), findsNothing);
+  });
+
+  testWidgets('Dark pattern alarm button is only a simulation',
+      (WidgetTester tester) async {
+    tester.view.physicalSize = const Size(400, 900);
+    tester.view.devicePixelRatio = 1.0;
+    addTearDown(tester.view.reset);
+
+    final vm = ScheduleViewModel(repository: FakeScheduleRepository());
+    await tester.pumpWidget(NeujiMapApp(viewModel: vm));
+    await tester.pumpAndSettle();
+    await _openMainMode(tester, '다크패턴 비교');
+
+    await tester.tap(find.text('알람 설정'));
+    await tester.pumpAndSettle();
+
+    expect(
+      find.text('교육용 시뮬레이션입니다. 실제 알람은 설정되지 않았어요.'),
+      findsOneWidget,
+    );
+    expect(vm.lastTrainAlarmOn, isFalse);
+  });
+
+  testWidgets('Dark pattern comparison is accessible from wide navigation',
+      (WidgetTester tester) async {
+    tester.view.physicalSize = const Size(900, 800);
+    tester.view.devicePixelRatio = 1.0;
+    addTearDown(tester.view.reset);
+
+    await tester.pumpWidget(
+      NeujiMapApp(
+          viewModel: ScheduleViewModel(repository: FakeScheduleRepository())),
+    );
+    await tester.pumpAndSettle();
+    await _openMainMode(tester, '다크패턴 비교');
+
+    expect(find.text('다크패턴 비교'), findsNWidgets(2));
+    expect(find.text('막차 알람을 설정하시겠어요?'), findsOneWidget);
+  });
+
   testWidgets('Line 2 form displays a destination-verified recommendation',
       (WidgetTester tester) async {
     tester.view.physicalSize = const Size(400, 800);
@@ -472,6 +556,11 @@ Future<void> _chooseStation(WidgetTester tester, String station) async {
 
 Future<void> _openLastTrainTab(WidgetTester tester) async {
   await tester.tap(find.text('막차 모드'));
+  await tester.pumpAndSettle();
+}
+
+Future<void> _openMainMode(WidgetTester tester, String label) async {
+  await tester.tap(find.text(label).first);
   await tester.pumpAndSettle();
 }
 
