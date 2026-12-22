@@ -1,4 +1,6 @@
-// mock_server/db.json 의 가짜 데이터를 담는 모델. 계산 로직 없음 — 받은 값을 그대로 보여준다.
+// mock_server/db.json 의 데이터를 담는 모델 (GET / POST / PATCH 지원)
+
+int _parseInt(dynamic v) => v is int ? v : int.parse(v.toString());
 
 class PrepStep {
   final String time;
@@ -6,11 +8,32 @@ class PrepStep {
   final bool done;
   final bool isDeparture;
 
+  const PrepStep({
+    required this.time,
+    required this.label,
+    this.done = false,
+    this.isDeparture = false,
+  });
+
   PrepStep.fromJson(Map<String, dynamic> j)
       : time = j['time'] as String,
         label = j['label'] as String,
         done = j['done'] as bool? ?? false,
         isDeparture = j['isDeparture'] as bool? ?? false;
+
+  PrepStep copyWith({bool? done}) => PrepStep(
+        time: time,
+        label: label,
+        done: done ?? this.done,
+        isDeparture: isDeparture,
+      );
+
+  Map<String, dynamic> toJson() => {
+        'time': time,
+        'label': label,
+        'done': done,
+        'isDeparture': isDeparture,
+      };
 }
 
 class RouteSummary {
@@ -18,14 +41,26 @@ class RouteSummary {
   final int transfers;
   final int walkMin;
 
+  const RouteSummary({
+    required this.durationMin,
+    required this.transfers,
+    required this.walkMin,
+  });
+
   RouteSummary.fromJson(Map<String, dynamic> j)
-      : durationMin = j['durationMin'] as int,
-        transfers = j['transfers'] as int,
-        walkMin = j['walkMin'] as int;
+      : durationMin = _parseInt(j['durationMin']),
+        transfers = _parseInt(j['transfers']),
+        walkMin = _parseInt(j['walkMin']);
+
+  Map<String, dynamic> toJson() => {
+        'durationMin': durationMin,
+        'transfers': transfers,
+        'walkMin': walkMin,
+      };
 }
 
 class Appointment {
-  final int id;
+  final String id;
   final String title;
   final String arriveAt;
   final String place;
@@ -37,21 +72,77 @@ class Appointment {
   final RouteSummary recommended;
   final List<PrepStep> prep;
 
+  const Appointment({
+    required this.id,
+    required this.title,
+    required this.arriveAt,
+    required this.place,
+    required this.leaveInMin,
+    required this.leaveAt,
+    required this.etaAt,
+    required this.slackMin,
+    required this.progress,
+    required this.recommended,
+    required this.prep,
+  });
+
   Appointment.fromJson(Map<String, dynamic> j)
-      : id = j['id'] as int,
+      : id = j['id'].toString(),
         title = j['title'] as String,
         arriveAt = j['arriveAt'] as String,
         place = j['place'] as String,
-        leaveInMin = j['leaveInMin'] as int,
+        leaveInMin = _parseInt(j['leaveInMin']),
         leaveAt = j['leaveAt'] as String,
         etaAt = j['etaAt'] as String,
-        slackMin = j['slackMin'] as int,
+        slackMin = _parseInt(j['slackMin']),
         progress = (j['progress'] as num).toDouble(),
         recommended =
             RouteSummary.fromJson(j['recommended'] as Map<String, dynamic>),
         prep = (j['prep'] as List)
             .map((e) => PrepStep.fromJson(e as Map<String, dynamic>))
             .toList();
+
+  Appointment copyWith({
+    String? id,
+    int? leaveInMin,
+    String? leaveAt,
+    String? etaAt,
+    int? slackMin,
+    RouteSummary? recommended,
+    List<PrepStep>? prep,
+  }) =>
+      Appointment(
+        id: id ?? this.id,
+        title: title,
+        arriveAt: arriveAt,
+        place: place,
+        leaveInMin: leaveInMin ?? this.leaveInMin,
+        leaveAt: leaveAt ?? this.leaveAt,
+        etaAt: etaAt ?? this.etaAt,
+        slackMin: slackMin ?? this.slackMin,
+        progress: progress,
+        recommended: recommended ?? this.recommended,
+        prep: prep ?? this.prep,
+      );
+
+  /// POST /appointments 생성 시 id 는 json-server 가 부여하도록 생략 가능
+  Map<String, dynamic> toCreateJson() => {
+        'title': title,
+        'arriveAt': arriveAt,
+        'place': place,
+        'leaveInMin': leaveInMin,
+        'leaveAt': leaveAt,
+        'etaAt': etaAt,
+        'slackMin': slackMin,
+        'progress': progress,
+        'recommended': recommended.toJson(),
+        'prep': prep.map((e) => e.toJson()).toList(),
+      };
+
+  Map<String, dynamic> toJson() => {
+        'id': id,
+        ...toCreateJson(),
+      };
 }
 
 class Segment {
@@ -60,11 +151,11 @@ class Segment {
 
   Segment.fromJson(Map<String, dynamic> j)
       : type = j['type'] as String,
-        min = j['min'] as int;
+        min = _parseInt(j['min']);
 }
 
 class RouteOption {
-  final int id;
+  final String id;
   final int durationMin;
   final String departAt;
   final String arriveAt;
@@ -76,14 +167,14 @@ class RouteOption {
   final List<Segment> segments;
 
   RouteOption.fromJson(Map<String, dynamic> j)
-      : id = j['id'] as int,
-        durationMin = j['durationMin'] as int,
+      : id = j['id'].toString(),
+        durationMin = _parseInt(j['durationMin']),
         departAt = j['departAt'] as String,
         arriveAt = j['arriveAt'] as String,
-        leaveInMin = j['leaveInMin'] as int,
-        slackMin = j['slackMin'] as int,
-        transfers = j['transfers'] as int,
-        walkMin = j['walkMin'] as int,
+        leaveInMin = _parseInt(j['leaveInMin']),
+        slackMin = _parseInt(j['slackMin']),
+        transfers = _parseInt(j['transfers']),
+        walkMin = _parseInt(j['walkMin']),
         modes = j['modes'] as String,
         segments = (j['segments'] as List)
             .map((e) => Segment.fromJson(e as Map<String, dynamic>))
@@ -132,7 +223,7 @@ class LastTrain {
   final List<Fallback> fallbacks;
 
   LastTrain.fromJson(Map<String, dynamic> j)
-      : leaveInMin = j['leaveInMin'] as int,
+      : leaveInMin = _parseInt(j['leaveInMin']),
         station = j['station'] as String,
         departAt = j['departAt'] as String,
         leaveBy = j['leaveBy'] as String,
@@ -145,19 +236,19 @@ class LastTrain {
 }
 
 class Address {
-  final int id;
+  final String id;
   final String road;
   final String jibun;
   final String building;
 
   Address.fromJson(Map<String, dynamic> j)
-      : id = j['id'] as int,
+      : id = j['id'].toString(),
         road = j['road'] as String,
         jibun = j['jibun'] as String,
         building = j['building'] as String? ?? '';
 }
 
-/// 출발지 설정(S4)이 닫힐 때 돌려주는 값 — 저장하지 않고 화면 안에서만 사용
+/// 출발지 설정(S4)이 닫힐 때 돌려주는 값
 class OriginResult {
   final String label; // 집 · 학교 · 현재 위치
   final Address? address;

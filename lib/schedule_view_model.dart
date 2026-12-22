@@ -1,0 +1,193 @@
+import 'package:flutter/foundation.dart';
+
+import 'models.dart';
+import 'schedule_repository.dart';
+
+/// 여러 화면(홈 · 약속 · 경로 선택 · 막차)이 공유하는 일정 상태 ViewModel
+class ScheduleViewModel extends ChangeNotifier {
+  final ScheduleRepository _repo;
+
+  ScheduleViewModel({ScheduleRepository? repository})
+      : _repo = repository ?? const HttpScheduleRepository() {
+    _appointmentsFuture = _track(_loadAppointments(sample: false));
+    _lastTrainFuture = _track(_repo.fetchLastTrain());
+  }
+
+  /// FutureBuilder가 아직 붙지 않았거나 다른 탭에 있을 때 미처리 예외가 터지지 않게 표시만 한다.
+  Future<T> _track<T>(Future<T> future) {
+    future.then<void>((_) {}, onError: (_) {});
+    return future;
+  }
+
+  String _originLabel = '집';
+  Address? _originAddress;
+  RouteOption? _chosenRoute;
+  bool _sample = false;
+  bool _isSaving = false;
+  bool _lastTrainAlarmOn = true;
+  String? _mutationError;
+  List<Appointment> _appointments = [];
+
+  late Future<List<Appointment>> _appointmentsFuture;
+  late Future<LastTrain?> _lastTrainFuture;
+
+  String get originLabel => _originLabel;
+  Address? get originAddress => _originAddress;
+  RouteOption? get chosenRoute => _chosenRoute;
+  bool get isSample => _sample;
+  bool get isSaving => _isSaving;
+  bool get lastTrainAlarmOn => _lastTrainAlarmOn;
+  String? get mutationError => _mutationError;
+  List<Appointment> get appointments => List.unmodifiable(_appointments);
+
+  Future<List<Appointment>> get appointmentsFuture => _appointmentsFuture;
+  Future<LastTrain?> get lastTrainFuture => _lastTrainFuture;
+
+  Future<List<Appointment>> _loadAppointments({required bool sample}) async {
+    final list = await _repo.fetchAppointments(sample: sample);
+    _appointments = list;
+    return list;
+  }
+
+  void retryAppointments() {
+    _mutationError = null;
+    _appointmentsFuture = _track(_loadAppointments(sample: _sample));
+    notifyListeners();
+  }
+
+  void loadSampleAppointments() {
+    _sample = true;
+    _chosenRoute = null;
+    _mutationError = null;
+    _appointmentsFuture = _track(_loadAppointments(sample: true));
+    notifyListeners();
+  }
+
+  void retryLastTrain() {
+    _lastTrainFuture = _track(_repo.fetchLastTrain());
+    notifyListeners();
+  }
+
+  Future<List<RouteOption>> fetchRoutes(
+    String appointmentId,
+    RouteSort sort,
+  ) =>
+      _repo.fetchRoutes(appointmentId, sort);
+
+  void setLastTrainAlarm(bool value) {
+    _lastTrainAlarmOn = value;
+    notifyListeners();
+  }
+
+  void setOrigin(OriginResult result) {
+    _originLabel = result.label;
+    _originAddress = result.address;
+    notifyListeners();
+  }
+
+  /// POST /appointments — 새 일정 생성
+  Future<Appointment?> createSchedule(Appointment draft) async {
+    _isSaving = true;
+    _mutationError = null;
+    notifyListeners();
+    try {
+      final created = await _repo.createAppointment(draft);
+      if (_sample) {
+        _sample = false;
+        _appointments = [created];
+      } else {
+        _appointments = [..._appointments, created];
+      }
+      _appointmentsFuture = Future.value(List.unmodifiable(_appointments));
+      return created;
+    } catch (e) {
+      _mutationError = '일정을 저장하지 못했어요.';
+      debugPrint('createSchedule error: $e');
+      return null;
+    } finally {
+      _isSaving = false;
+      notifyListeners();
+    }
+  }
+
+  /// PATCH /appointments/:id — 준비 단계 체크 상태 저장
+  Future<bool> togglePrepStep(
+    Appointment appointment,
+    int index,
+    bool done,
+  ) async {
+    final updatedPrep = [
+      for (var i = 0; i < appointment.prep.length; i++)
+        i == index
+            ? appointment.prep[i].copyWith(done: done)
+            : appointment.prep[i],
+    ];
+    return _patchAppointment(
+      appointment,
+      {'prep': updatedPrep.map((e) => e.toJson()).toList()},
+      localFallback: appointment.copyWith(prep: updatedPrep),
+    );
+  }
+
+  /// PATCH /appointments/:id — 선택한 경로를 일정에 반영
+  Future<bool> selectRoute(Appointment appointment, RouteOption route) async {
+    _chosenRoute = route;
+    final recommended = RouteSummary(
+      durationMin: route.durationMin,
+      transfers: route.transfers,
+      walkMin: route.walkMin,
+    );
+    final patch = {
+      'leaveInMin': route.leaveInMin,
+      'leaveAt': route.departAt,
+      'etaAt': route.arriveAt,
+      'slackMin': route.slackMin,
+      'recommended': recommended.toJson(),
+    };
+    return _patchAppointment(
+      appointment,
+      patch,
+      localFallback: appointment.copyWith(
+        leaveInMin: route.leaveInMin,
+        leaveAt: route.departAt,
+        etaAt: route.arriveAt,
+        slackMin: route.slackMin,
+        recommended: recommended,
+      ),
+    );
+  }
+
+  Future<bool> _patchAppointment(
+    Appointment appointment,
+    Map<String, dynamic> fields, {
+    required Appointment localFallback,
+  }) async {
+    if (_sample) {
+      _replaceLocalAppointment(localFallback);
+      return true;
+    }
+    _isSaving = true;
+    _mutationError = null;
+    notifyListeners();
+    try {
+      final updated = await _repo.patchAppointment(appointment.id, fields);
+      _replaceLocalAppointment(updated);
+      return true;
+    } catch (e) {
+      _mutationError = '일정 변경을 저장하지 못했어요.';
+      debugPrint('patchAppointment error: $e');
+      return false;
+    } finally {
+      _isSaving = false;
+      notifyListeners();
+    }
+  }
+
+  void _replaceLocalAppointment(Appointment updated) {
+    _appointments = [
+      for (final item in _appointments)
+        item.id == updated.id ? updated : item,
+    ];
+    _appointmentsFuture = Future.value(List.unmodifiable(_appointments));
+  }
+}

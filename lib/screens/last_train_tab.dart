@@ -1,7 +1,8 @@
 import 'package:flutter/material.dart';
+import 'package:provider/provider.dart';
 
-import '../api.dart';
 import '../models.dart';
+import '../schedule_view_model.dart';
 import '../theme.dart';
 import '../widgets/state_views.dart';
 
@@ -15,18 +16,15 @@ class LastTrainTab extends StatefulWidget {
 
 class _LastTrainTabState extends State<LastTrainTab>
     with AutomaticKeepAliveClientMixin {
-  late Future<LastTrain?> _future = Api.lastTrain(); // GET /lastTrains
-  // STATE: 막차 알림 토글 → 막차 알림 토글(⑤) 스위치 (화면 안 setState, 실제 알림 X)
-  bool _alarmOn = true;
-
   @override
   bool get wantKeepAlive => true;
 
   @override
   Widget build(BuildContext context) {
     super.build(context);
+    final vm = context.watch<ScheduleViewModel>();
     return FutureBuilder<LastTrain?>(
-      future: _future,
+      future: vm.lastTrainFuture,
       builder: (context, snap) {
         if (snap.connectionState != ConnectionState.done) {
           return const LoadingView(message: '막차 시각 확인 중…');
@@ -34,7 +32,7 @@ class _LastTrainTabState extends State<LastTrainTab>
         if (snap.hasError) {
           return ErrorView(
             title: '막차 정보를 불러오지 못했어요',
-            onRetry: () => setState(() => _future = Api.lastTrain()),
+            onRetry: vm.retryLastTrain,
           );
         }
         final t = snap.data;
@@ -56,7 +54,7 @@ class _LastTrainTabState extends State<LastTrainTab>
             const SizedBox(height: 14),
             _fallbacks(t),
             const SizedBox(height: 4),
-            _alarmToggle(),
+            _alarmToggle(vm),
           ],
         );
       },
@@ -215,11 +213,14 @@ class _LastTrainTabState extends State<LastTrainTab>
             style: TextStyle(fontSize: 14, fontWeight: FontWeight.w500)),
         children: [
           for (final f in t.fallbacks)
-            ListTile(
-              dense: true,
-              title: Text(f.label,
-                  style: const TextStyle(fontWeight: FontWeight.w700)),
-              subtitle: Text(f.detail),
+            Material(
+              type: MaterialType.transparency,
+              child: ListTile(
+                dense: true,
+                title: Text(f.label,
+                    style: const TextStyle(fontWeight: FontWeight.w700)),
+                subtitle: Text(f.detail),
+              ),
             ),
         ],
       ),
@@ -227,15 +228,15 @@ class _LastTrainTabState extends State<LastTrainTab>
   }
 
   // ⑤ 막차 알림 토글 — SwitchListTile
-  Widget _alarmToggle() {
+  Widget _alarmToggle(ScheduleViewModel vm) {
     // P03 켜고 끄기 자유 (화면 표시만, 실제 알림 X)
     return SwitchListTile(
       contentPadding: const EdgeInsets.symmetric(horizontal: 4),
       title: const Text('출발 30분 · 10분 전 알림', style: TextStyle(fontSize: 14)),
-      value: _alarmOn,
-      activeColor: Colors.white,
+      value: vm.lastTrainAlarmOn,
+      activeThumbColor: Colors.white,
       activeTrackColor: AppColors.primary,
-      onChanged: (v) => setState(() => _alarmOn = v),
+      onChanged: vm.setLastTrainAlarm,
     );
   }
 }

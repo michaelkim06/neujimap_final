@@ -1,7 +1,7 @@
 {
   "appointments": [
     {
-      "id": 1,
+      "id": "1",
       "title": "강남역 저녁 약속",
       "arriveAt": "19:00",
       "place": "강남역 11번 출구",
@@ -10,17 +10,36 @@
       "etaAt": "18:56",
       "slackMin": 4,
       "progress": 0.62,
-      "recommended": { "durationMin": 44, "transfers": 1, "walkMin": 9 },
+      "recommended": {
+        "durationMin": 44,
+        "transfers": 1,
+        "walkMin": 9
+      },
       "prep": [
-        { "time": "17:50", "label": "준비 시작", "done": true, "isDeparture": false },
-        { "time": "18:05", "label": "외출 준비 마무리", "done": false, "isDeparture": false },
-        { "time": "18:12", "label": "출발", "done": false, "isDeparture": true }
+        {
+          "time": "17:50",
+          "label": "준비 시작",
+          "done": true,
+          "isDeparture": false
+        },
+        {
+          "time": "18:05",
+          "label": "외출 준비 마무리",
+          "done": false,
+          "isDeparture": false
+        },
+        {
+          "time": "18:12",
+          "label": "출발",
+          "done": false,
+          "isDeparture": true
+        }
       ]
     }
   ],
   "sampleAppointments": [
     {
-      "id": 101,
+      "id": "101",
       "title": "예시) 친구와 저녁 약속",
       "arriveAt": "19:00",
       "place": "강남역 11번 출구",
@@ -29,89 +48,254 @@
       "etaAt": "18:56",
       "slackMin": 4,
       "progress": 0.62,
-      "recommended": { "durationMin": 44, "transfers": 1, "walkMin": 9 },
+      "recommended": {
+        "durationMin": 44,
+        "transfers": 1,
+        "walkMin": 9
+      },
       "prep": [
-        { "time": "17:50", "label": "준비 시작", "done": false, "isDeparture": false },
-        { "time": "18:05", "label": "외출 준비 마무리", "done": false, "isDeparture": false },
-        { "time": "18:12", "label": "출발", "done": false, "isDeparture": true }
+        {
+          "time": "17:50",
+          "label": "준비 시작",
+          "done": false,
+          "isDeparture": false
+        },
+        {
+          "time": "18:05",
+          "label": "외출 준비 마무리",
+          "done": false,
+          "isDeparture": false
+        },
+        {
+          "time": "18:12",
+          "label": "출발",
+          "done": false,
+          "isDeparture": true
+        }
       ]
     }
   ],
   "routes": [
     {
-      "id": 1, "appointmentId": 1,
-      "durationMin": 44, "departAt": "18:12", "arriveAt": "18:56",
-      "leaveInMin": 23, "slackMin": 4,
-      "transfers": 1, "walkMin": 9, "modes": "지하철 → 버스", "departRank": 2,
+      "id": "1",
+      "appointmentId": 1,
+      "durationMin": 44,
+      "departAt": "18:12",
+      "arriveAt": "18:56",
+      "leaveInMin": 23,
+      "slackMin": 4,
+      "transfers": 1,
+      "walkMin": 9,
+      "modes": "지하철 → 버스",
+      "departRank": 2,
       "segments": [
-        { "type": "walk", "min": 6 }, { "type": "subway", "min": 20 },
-        { "type": "bus", "min": 15 }, { "type": "walk", "min": 3 }
+        {
+          "type": "walk",
+          "min": 6
+        },
+        {
+          "type": "subway",
+          "min": 20
+        },
+        {
+          "type": "bus",
+          "min": 15
+        },
+        {
+          "type": "walk",
+          "min": 3
+        }
       ]
     },
     {
-      "id": 2, "appointmentId": 1,
-      "durationMin": 47, "departAt": "18:13", "arriveAt": "19:00",
-      "leaveInMin": 24, "slackMin": 0,
-      "transfers": 2, "walkMin": 5, "modes": "버스 → 지하철 → 지하철", "departRank": 1,
+      "id": "2",
+      "appointmentId": 1,
+      "durationMin": 47,
+      "departAt": "18:13",
+      "arriveAt": "19:00",
+      "leaveInMin": 24,
+      "slackMin": 0,
+      "transfers": 2,
+      "walkMin": 5,
+      "modes": "버스 → 지하철 → 지하철",
+      "departRank": 1,
       "segments": [
-        { "type": "walk", "min": 2 }, { "type": "bus", "min": 12 },
-        { "type": "subway", "min": 30 }, { "type": "walk", "min": 3 }
+        {
+          "type": "walk",
+          "min": 2
+        },
+        {
+          "type": "bus",
+          "min": 12
+        },
+        {
+          "type": "subway",
+          "min": 30
+        },
+        {
+          "type": "walk",
+          "min": 3
+        }
       ]
     },
     {
-      "id": 3, "appointmentId": 1,
-      "durationMin": 51, "departAt": "18:05", "arriveAt": "18:56",
-      "leaveInMin": 16, "slackMin": 4,
-      "transfers": 0, "walkMin": 7, "modes": "지하철", "departRank": 3,
+      "id": "3",
+      "appointmentId": 1,
+      "durationMin": 51,
+      "departAt": "18:05",
+      "arriveAt": "18:56",
+      "leaveInMin": 16,
+      "slackMin": 4,
+      "transfers": 0,
+      "walkMin": 7,
+      "modes": "지하철",
+      "departRank": 3,
       "segments": [
-        { "type": "walk", "min": 4 }, { "type": "subway", "min": 44 }, { "type": "walk", "min": 3 }
+        {
+          "type": "walk",
+          "min": 4
+        },
+        {
+          "type": "subway",
+          "min": 44
+        },
+        {
+          "type": "walk",
+          "min": 3
+        }
       ]
     },
     {
-      "id": 4, "appointmentId": 1,
-      "durationMin": 55, "departAt": "18:01", "arriveAt": "18:56",
-      "leaveInMin": 12, "slackMin": 4,
-      "transfers": 1, "walkMin": 4, "modes": "버스 → 버스", "departRank": 4,
+      "id": "4",
+      "appointmentId": 1,
+      "durationMin": 55,
+      "departAt": "18:01",
+      "arriveAt": "18:56",
+      "leaveInMin": 12,
+      "slackMin": 4,
+      "transfers": 1,
+      "walkMin": 4,
+      "modes": "버스 → 버스",
+      "departRank": 4,
       "segments": [
-        { "type": "walk", "min": 2 }, { "type": "bus", "min": 25 },
-        { "type": "bus", "min": 26 }, { "type": "walk", "min": 2 }
+        {
+          "type": "walk",
+          "min": 2
+        },
+        {
+          "type": "bus",
+          "min": 25
+        },
+        {
+          "type": "bus",
+          "min": 26
+        },
+        {
+          "type": "walk",
+          "min": 2
+        }
       ]
     },
     {
-      "id": 5, "appointmentId": 101,
-      "durationMin": 44, "departAt": "18:12", "arriveAt": "18:56",
-      "leaveInMin": 23, "slackMin": 4,
-      "transfers": 1, "walkMin": 9, "modes": "지하철 → 버스", "departRank": 1,
+      "id": "5",
+      "appointmentId": 101,
+      "durationMin": 44,
+      "departAt": "18:12",
+      "arriveAt": "18:56",
+      "leaveInMin": 23,
+      "slackMin": 4,
+      "transfers": 1,
+      "walkMin": 9,
+      "modes": "지하철 → 버스",
+      "departRank": 1,
       "segments": [
-        { "type": "walk", "min": 6 }, { "type": "subway", "min": 20 },
-        { "type": "bus", "min": 15 }, { "type": "walk", "min": 3 }
+        {
+          "type": "walk",
+          "min": 6
+        },
+        {
+          "type": "subway",
+          "min": 20
+        },
+        {
+          "type": "bus",
+          "min": 15
+        },
+        {
+          "type": "walk",
+          "min": 3
+        }
       ]
     }
   ],
   "lastTrains": [
     {
-      "id": 1,
+      "id": "1",
       "origin": "home",
       "leaveInMin": 72,
       "station": "강남역",
       "departAt": "23:41",
       "leaveBy": "23:05",
       "steps": [
-        { "label": "강남역 승차", "time": "23:41", "tight": false },
-        { "label": "환승역 환승 · 마지막 차", "time": "00:18", "tight": true },
-        { "label": "집 근처 도착", "time": "00:52", "tight": false }
+        {
+          "label": "강남역 승차",
+          "time": "23:41",
+          "tight": false
+        },
+        {
+          "label": "환승역 환승 · 마지막 차",
+          "time": "00:18",
+          "tight": true
+        },
+        {
+          "label": "집 근처 도착",
+          "time": "00:52",
+          "tight": false
+        }
       ],
       "fallbacks": [
-        { "label": "심야버스 (예시 노선)", "detail": "강남역 정류장 00:30 출발 · 집 근처 01:40 도착" },
-        { "label": "택시", "detail": "예상 소요 60분 · 요금은 데모 데이터에 없음" }
+        {
+          "label": "심야버스 (예시 노선)",
+          "detail": "강남역 정류장 00:30 출발 · 집 근처 01:40 도착"
+        },
+        {
+          "label": "택시",
+          "detail": "예상 소요 60분 · 요금은 데모 데이터에 없음"
+        }
       ]
     }
   ],
   "addresses": [
-    { "id": 1, "road": "송도과학로 85", "jibun": "송도동 162-1", "building": "연세대학교 국제캠퍼스" },
-    { "id": 2, "road": "송도과학로 16", "jibun": "송도동 24-5", "building": "" },
-    { "id": 3, "road": "송도과학로 32", "jibun": "송도동 24-4", "building": "" },
-    { "id": 4, "road": "송도문화로 119", "jibun": "송도동 12-1", "building": "" },
-    { "id": 5, "road": "강남대로 396", "jibun": "역삼동 858", "building": "" }
-  ]
+    {
+      "id": "1",
+      "road": "송도과학로 85",
+      "jibun": "송도동 162-1",
+      "building": "연세대학교 국제캠퍼스"
+    },
+    {
+      "id": "2",
+      "road": "송도과학로 16",
+      "jibun": "송도동 24-5",
+      "building": ""
+    },
+    {
+      "id": "3",
+      "road": "송도과학로 32",
+      "jibun": "송도동 24-4",
+      "building": ""
+    },
+    {
+      "id": "4",
+      "road": "송도문화로 119",
+      "jibun": "송도동 12-1",
+      "building": ""
+    },
+    {
+      "id": "5",
+      "road": "강남대로 396",
+      "jibun": "역삼동 858",
+      "building": ""
+    }
+  ],
+  "$schema": "./node_modules/json-server/schema.json"
 }

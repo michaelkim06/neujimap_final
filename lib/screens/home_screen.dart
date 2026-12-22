@@ -1,7 +1,8 @@
 import 'package:flutter/material.dart';
+import 'package:provider/provider.dart';
 
-import '../api.dart';
 import '../models.dart';
+import '../schedule_view_model.dart';
 import '../theme.dart';
 import 'appointment_tab.dart';
 import 'last_train_tab.dart';
@@ -20,18 +21,7 @@ class HomeScreen extends StatefulWidget {
 
 class _HomeScreenState extends State<HomeScreen>
     with SingleTickerProviderStateMixin {
-  // STATE: 현재 모드 → 모드 전환(A-1) · 출발 카운트다운(A-3) 배경색 (S1·S3 공유) — 표시만, 전역 상태관리 구현 안 함
   late final TabController _tab = TabController(length: 2, vsync: this);
-
-  // STATE: 출발지 → 출발지 칩(A-2) · 출발 카운트다운(A-3) 출발 시각 (출발지 설정 S4에서 변경)
-  String _originLabel = '집';
-  Address? _originAddress;
-
-  // STATE: 확정 경로 → 추천 경로 요약(A-5) · 출발 카운트다운(A-3) (경로 선택 S2에서 변경)
-  RouteOption? _chosenRoute;
-
-  bool _sample = false;
-  late Future<List<Appointment>> _appointments = Api.appointments();
 
   @override
   void initState() {
@@ -47,71 +37,96 @@ class _HomeScreenState extends State<HomeScreen>
 
   Mode get _mode => Mode.values[_tab.index];
 
-  void _retry() =>
-      setState(() => _appointments = Api.appointments(sample: _sample));
-
-  void _loadSample() => setState(() {
-        _sample = true;
-        _chosenRoute = null;
-        _appointments = Api.appointments(sample: true);
-      });
-
-  Future<void> _editOrigin() async {
-    final r = await showOriginSheet(context, _originLabel);
+  Future<void> _editOrigin(ScheduleViewModel vm) async {
+    final r = await showOriginSheet(context, vm.originLabel);
     if (r != null) {
-      setState(() {
-        _originLabel = r.label;
-        _originAddress = r.address;
-      });
+      vm.setOrigin(r);
     }
   }
 
   Future<void> _openRoutes(Appointment a) async {
-    final r = await Navigator.push<RouteOption>(
+    await Navigator.push<RouteOption>(
       context,
       MaterialPageRoute(
-        builder: (_) => RouteListScreen(
-          appointment: a,
-          originLabel: _originLabel,
-          selectedId: _chosenRoute?.id,
+        builder: (_) => RouteListScreen(appointment: a),
+      ),
+    );
+  }
+
+  Future<void> _createPresetSchedule(ScheduleViewModel vm) async {
+    final created = await vm.createSchedule(
+      const Appointment(
+        id: '',
+        title: '새 저녁 약속',
+        arriveAt: '20:00',
+        place: '홍대입구역 2번 출구',
+        leaveInMin: 35,
+        leaveAt: '19:15',
+        etaAt: '19:55',
+        slackMin: 5,
+        progress: 0.45,
+        recommended: RouteSummary(durationMin: 40, transfers: 0, walkMin: 8),
+        prep: [
+          PrepStep(time: '18:55', label: '준비 시작'),
+          PrepStep(time: '19:15', label: '출발', isDeparture: true),
+        ],
+      ),
+    );
+    if (!mounted) return;
+    final messenger = ScaffoldMessenger.of(context);
+    messenger.showSnackBar(
+      SnackBar(
+        content: Text(
+          created != null
+              ? '‘${created.title}’ 일정을 저장했어요'
+              : (vm.mutationError ?? '일정을 저장하지 못했어요'),
         ),
       ),
     );
-    if (r != null) setState(() => _chosenRoute = r);
   }
 
-  AppointmentTab _appointmentTab({required bool wide}) => AppointmentTab(
-        future: _appointments,
-        onRetry: _retry,
-        onSample: _loadSample,
-        originLabel: _originLabel,
-        originAddress: _originAddress,
-        chosenRoute: _chosenRoute,
-        onEditOrigin: _editOrigin,
+  AppointmentTab _appointmentTab(
+    ScheduleViewModel vm, {
+    required bool wide,
+  }) =>
+      AppointmentTab(
+        onEditOrigin: () => _editOrigin(vm),
         onOpenRoutes: wide ? null : _openRoutes,
       );
 
   @override
   Widget build(BuildContext context) {
+    final vm = context.watch<ScheduleViewModel>();
     return Scaffold(
       body: SafeArea(
         child: LayoutBuilder(
           // 적응형 레이아웃 — 중단점 600
           builder: (context, box) =>
-              box.maxWidth >= 600 ? _wideLayout() : _phoneLayout(),
+              box.maxWidth >= 600 ? _wideLayout(vm) : _phoneLayout(vm),
         ),
       ),
     );
   }
 
   // ───────── 폰 (S1 · S3) ─────────
-  Widget _phoneLayout() {
+  Widget _phoneLayout(ScheduleViewModel vm) {
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
         Padding(
           padding: const EdgeInsets.fromLTRB(Gap.screen, 16, Gap.screen, 0),
-          child: Text('늦지맵', style: Theme.of(context).textTheme.titleLarge),
+          child: Row(
+            children: [
+              Text('늦지맵', style: Theme.of(context).textTheme.titleLarge),
+              const Spacer(),
+              if (_mode == Mode.appointment)
+                IconButton(
+                  tooltip: '약속 추가',
+                  icon: const Icon(Icons.add),
+                  onPressed: vm.isSaving ? null : () => _createPresetSchedule(vm),
+                ),
+            ],
+          ),
         ),
         Padding(
           padding: const EdgeInsets.fromLTRB(Gap.screen, 12, Gap.screen, 0),
@@ -121,7 +136,7 @@ class _HomeScreenState extends State<HomeScreen>
           child: TabBarView(
             controller: _tab,
             children: [
-              _appointmentTab(wide: false),
+              _appointmentTab(vm, wide: false),
               const LastTrainTab(),
             ],
           ),
@@ -162,7 +177,7 @@ class _HomeScreenState extends State<HomeScreen>
   }
 
   // ───────── 넓은 화면 (S6) ─────────
-  Widget _wideLayout() {
+  Widget _wideLayout(ScheduleViewModel vm) {
     return Row(
       children: [
         // ① 모드 내비 — 폰의 SegmentedButton → 넓은 화면에서는 NavigationRail (P04)
@@ -189,9 +204,9 @@ class _HomeScreenState extends State<HomeScreen>
         const VerticalDivider(width: 1),
         if (_mode == Mode.appointment) ...[
           // ② 홈 패널 (S1 위젯 재사용) · ③ 경로 선택 패널 (S2 위젯 재사용) — P07 P06 화면 이동 없이 비교
-          SizedBox(width: 420, child: _appointmentTab(wide: true)),
+          SizedBox(width: 420, child: _appointmentTab(vm, wide: true)),
           const VerticalDivider(width: 1),
-          Expanded(child: _routePane()),
+          Expanded(child: _routePane(vm)),
         ] else
           Expanded(
             child: Center(
@@ -205,19 +220,28 @@ class _HomeScreenState extends State<HomeScreen>
     );
   }
 
-  Widget _routePane() {
+  Widget _routePane(ScheduleViewModel vm) {
     return FutureBuilder<List<Appointment>>(
-      future: _appointments,
+      future: vm.appointmentsFuture,
       builder: (context, snap) {
         final list = snap.data;
         if (list == null || list.isEmpty) return const SizedBox.shrink();
+        final current = list.first;
         return RouteListPane(
-          appointmentId: list.first.id,
-          selectedId: _chosenRoute?.id,
-          onConfirmed: (r) {
-            setState(() => _chosenRoute = r);
-            ScaffoldMessenger.of(context).showSnackBar(
-              SnackBar(content: Text('${r.departAt} 출발 경로로 바꿨어요 (데모)')),
+          appointmentId: current.id,
+          selectedId: vm.chosenRoute?.id,
+          onConfirmed: (r) async {
+            final messenger = ScaffoldMessenger.of(context);
+            final ok = await vm.selectRoute(current, r);
+            if (!context.mounted) return;
+            messenger.showSnackBar(
+              SnackBar(
+                content: Text(
+                  ok
+                      ? '${r.departAt} 출발 경로로 바꿨어요'
+                      : (vm.mutationError ?? '경로 변경을 저장하지 못했어요'),
+                ),
+              ),
             );
           },
         );

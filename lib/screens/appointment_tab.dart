@@ -1,17 +1,13 @@
 import 'package:flutter/material.dart';
+import 'package:provider/provider.dart';
 
 import '../models.dart';
+import '../schedule_view_model.dart';
 import '../theme.dart';
 import '../widgets/state_views.dart';
 
 /// S1 홈 · 약속 모드 — "언제 나가야 하지?"에 한 화면으로 답한다
 class AppointmentTab extends StatefulWidget {
-  final Future<List<Appointment>> future;
-  final VoidCallback onRetry;
-  final VoidCallback onSample;
-  final String originLabel;
-  final Address? originAddress;
-  final RouteOption? chosenRoute;
   final VoidCallback onEditOrigin;
 
   /// null 이면 추천 경로 요약(A-5)을 숨긴다 (넓은 화면에서는 오른쪽 패널이 대신 보여줌)
@@ -19,12 +15,6 @@ class AppointmentTab extends StatefulWidget {
 
   const AppointmentTab({
     super.key,
-    required this.future,
-    required this.onRetry,
-    required this.onSample,
-    required this.originLabel,
-    required this.originAddress,
-    required this.chosenRoute,
     required this.onEditOrigin,
     this.onOpenRoutes,
   });
@@ -35,23 +25,24 @@ class AppointmentTab extends StatefulWidget {
 
 class _AppointmentTabState extends State<AppointmentTab>
     with AutomaticKeepAliveClientMixin {
-  // STATE: 준비 체크 → 준비 알림 타임라인(A-4) 체크박스 (화면 안에서만 setState)
-  final Map<String, bool> _checks = {};
-
   @override
   bool get wantKeepAlive => true;
 
   @override
   Widget build(BuildContext context) {
     super.build(context);
+    final vm = context.watch<ScheduleViewModel>();
     return FutureBuilder<List<Appointment>>(
-      future: widget.future,
+      future: vm.appointmentsFuture,
       builder: (context, snap) {
         if (snap.connectionState != ConnectionState.done) {
           return const LoadingView(message: '출발 시각 계산 중…');
         }
         if (snap.hasError) {
-          return ErrorView(title: '약속 정보를 불러오지 못했어요', onRetry: widget.onRetry);
+          return ErrorView(
+            title: '약속 정보를 불러오지 못했어요',
+            onRetry: vm.retryAppointments,
+          );
         }
         final list = snap.data ?? [];
         if (list.isEmpty) {
@@ -61,41 +52,41 @@ class _AppointmentTabState extends State<AppointmentTab>
             title: '아직 등록된 약속이 없어요',
             message: '약속을 추가하면 언제 나가야 하는지\n여기에서 알려드려요.',
             actionLabel: '예시 약속으로 둘러보기',
-            onAction: widget.onSample,
+            onAction: vm.loadSampleAppointments,
           );
         }
-        return _content(list.first);
+        return _content(vm, list.first);
       },
     );
   }
 
-  Widget _content(Appointment a) {
+  Widget _content(ScheduleViewModel vm, Appointment a) {
     return ListView(
       padding: const EdgeInsets.fromLTRB(Gap.screen, 12, Gap.screen, 24),
       children: [
-        _originChip(),
+        _originChip(vm),
         const SizedBox(height: 14),
         _appointmentCard(a),
         const SizedBox(height: 14),
-        _departureCountdown(a),
+        _departureCountdown(vm, a),
         const SizedBox(height: 14),
-        _prepTimeline(a),
+        _prepTimeline(vm, a),
         if (widget.onOpenRoutes != null) ...[
           const SizedBox(height: 14),
-          _routeSummary(a),
+          _routeSummary(vm, a),
         ],
       ],
     );
   }
 
   // A-2 출발지 칩 — ActionChip → showModalBottomSheet(S4 출발지 설정)
-  Widget _originChip() {
+  Widget _originChip(ScheduleViewModel vm) {
     // P05 출발지가 틀리면 모든 계산이 틀림 → 상단에 항상 노출, 미등록이면 주황으로 경고
-    final address = widget.originAddress;
-    final missing = address == null && widget.originLabel != '현재 위치';
+    final address = vm.originAddress;
+    final missing = address == null && vm.originLabel != '현재 위치';
     final text = missing
-        ? '출발지: ${widget.originLabel} · 등록 필요'
-        : '출발지: ${widget.originLabel}${address != null ? ' · ${address.road}' : ''}';
+        ? '출발지: ${vm.originLabel} · 등록 필요'
+        : '출발지: ${vm.originLabel}${address != null ? ' · ${address.road}' : ''}';
     return Align(
       alignment: Alignment.centerLeft,
       child: ActionChip(
@@ -134,10 +125,9 @@ class _AppointmentTabState extends State<AppointmentTab>
   }
 
   // A-3 출발 카운트다운 — Text(displayLarge) + LinearProgressIndicator
-  Widget _departureCountdown(Appointment a) {
+  Widget _departureCountdown(ScheduleViewModel vm, Appointment a) {
     // P01 시스템 상태를 즉시 표시 · P08 화면에서 가장 큰 숫자는 "남은 출발 시간" 하나뿐
-    // 값은 db.json 의 가짜 값을 그대로 표시 (실제 경로 계산 X)
-    final r = widget.chosenRoute;
+    final r = vm.chosenRoute;
     final leaveIn = r?.leaveInMin ?? a.leaveInMin;
     final leaveAt = r?.departAt ?? a.leaveAt;
     final eta = r?.arriveAt ?? a.etaAt;
@@ -211,8 +201,8 @@ class _AppointmentTabState extends State<AppointmentTab>
     );
   }
 
-  // A-4 준비 알림 타임라인 — Column + CheckboxListTile
-  Widget _prepTimeline(Appointment a) {
+  // A-4 준비 알림 타임라인 — Column + CheckboxListTile (PATCH 로 저장)
+  Widget _prepTimeline(ScheduleViewModel vm, Appointment a) {
     // P01 진행 위치가 보임 · P06 다음 할 일을 외울 필요 없음
     return Container(
       padding: const EdgeInsets.fromLTRB(8, 12, 16, 6),
@@ -225,22 +215,34 @@ class _AppointmentTabState extends State<AppointmentTab>
             child: Text('준비 알림',
                 style: TextStyle(fontSize: 13, fontWeight: FontWeight.w700)),
           ),
-          for (var i = 0; i < a.prep.length; i++) _prepRow(a, i),
+          for (var i = 0; i < a.prep.length; i++) _prepRow(vm, a, i),
         ],
       ),
     );
   }
 
-  Widget _prepRow(Appointment a, int i) {
+  Widget _prepRow(ScheduleViewModel vm, Appointment a, int i) {
     final step = a.prep[i];
-    final key = '${a.id}-$i';
-    final checked = _checks[key] ?? step.done;
+    final checked = step.done;
     final color = checked
         ? AppColors.faint
         : (step.isDeparture ? AppColors.urgent : AppColors.text);
-    return CheckboxListTile(
+    return Material(
+      type: MaterialType.transparency,
+      child: CheckboxListTile(
       value: checked,
-      onChanged: (v) => setState(() => _checks[key] = v ?? false),
+      onChanged: vm.isSaving
+          ? null
+          : (v) async {
+              final ok = await vm.togglePrepStep(a, i, v ?? false);
+              if (!ok && mounted) {
+                ScaffoldMessenger.of(context).showSnackBar(
+                  SnackBar(
+                    content: Text(vm.mutationError ?? '변경 사항을 저장하지 못했어요'),
+                  ),
+                );
+              }
+            },
       controlAffinity: ListTileControlAffinity.leading,
       dense: true,
       visualDensity: VisualDensity.compact,
@@ -267,19 +269,21 @@ class _AppointmentTabState extends State<AppointmentTab>
                 style: TextStyle(
                   fontSize: 14,
                   color: color,
-                  fontWeight: step.isDeparture ? FontWeight.w700 : FontWeight.w500,
+                  fontWeight:
+                      step.isDeparture ? FontWeight.w700 : FontWeight.w500,
                   decoration: checked ? TextDecoration.lineThrough : null,
                 )),
           ),
         ],
       ),
+      ),
     );
   }
 
   // A-5 추천 경로 요약 — Card + InkWell → Navigator.push(S2 경로 선택)
-  Widget _routeSummary(Appointment a) {
+  Widget _routeSummary(ScheduleViewModel vm, Appointment a) {
     // P07 바로 출발 가능, 비교는 한 단계 아래에서
-    final r = widget.chosenRoute;
+    final r = vm.chosenRoute;
     final duration = r?.durationMin ?? a.recommended.durationMin;
     final transfers = r?.transfers ?? a.recommended.transfers;
     final walk = r?.walkMin ?? a.recommended.walkMin;

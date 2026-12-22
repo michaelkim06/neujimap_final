@@ -1,25 +1,23 @@
 import 'package:flutter/material.dart';
+import 'package:provider/provider.dart';
 
-import '../api.dart';
 import '../models.dart';
+import '../schedule_view_model.dart';
 import '../theme.dart';
 import '../widgets/state_views.dart';
 
 /// S2 경로 선택 (폰) — S1 추천 경로 요약에서 Navigator.push 로 진입
 class RouteListScreen extends StatelessWidget {
   final Appointment appointment;
-  final String originLabel;
-  final int? selectedId;
 
   const RouteListScreen({
     super.key,
     required this.appointment,
-    required this.originLabel,
-    this.selectedId,
   });
 
   @override
   Widget build(BuildContext context) {
+    final vm = context.watch<ScheduleViewModel>();
     return Scaffold(
       // P03 뒤로가기(AppBar back)로 언제든 취소
       appBar: AppBar(
@@ -31,16 +29,30 @@ class RouteListScreen extends StatelessWidget {
           children: [
             const Text('경로 선택',
                 style: TextStyle(fontSize: 18, fontWeight: FontWeight.w700)),
-            Text('$originLabel → ${appointment.place} · ${appointment.arriveAt} 도착',
-                style: const TextStyle(fontSize: 12, color: AppColors.subText)),
+            Text(
+              '${vm.originLabel} → ${appointment.place} · ${appointment.arriveAt} 도착',
+              style: const TextStyle(fontSize: 12, color: AppColors.subText),
+            ),
           ],
         ),
       ),
       body: RouteListPane(
         appointmentId: appointment.id,
-        selectedId: selectedId,
+        selectedId: vm.chosenRoute?.id,
         showHeader: false,
-        onConfirmed: (route) => Navigator.pop(context, route),
+        onConfirmed: (route) async {
+          final ok = await vm.selectRoute(appointment, route);
+          if (!context.mounted) return;
+          if (!ok) {
+            ScaffoldMessenger.of(context).showSnackBar(
+              SnackBar(
+                content: Text(vm.mutationError ?? '경로 변경을 저장하지 못했어요'),
+              ),
+            );
+            return;
+          }
+          Navigator.pop(context, route);
+        },
       ),
     );
   }
@@ -48,8 +60,8 @@ class RouteListScreen extends StatelessWidget {
 
 /// 경로 선택 본문 — 폰(S2)과 넓은 화면 오른쪽 패널(S6)이 같은 위젯을 재사용
 class RouteListPane extends StatefulWidget {
-  final int appointmentId;
-  final int? selectedId;
+  final String appointmentId;
+  final String? selectedId;
   final bool showHeader;
   final ValueChanged<RouteOption> onConfirmed;
 
@@ -69,7 +81,7 @@ class _RouteListPaneState extends State<RouteListPane> {
   // STATE: 선택된 정렬 기준 → 정렬 기준 칩(①) · 경로 카드 목록(③) (화면 안 setState)
   RouteSort _sort = RouteSort.fastest;
   // STATE: 카드에서 고른 경로 → 경로 카드 목록(③) 테두리 · 경로 확정 버튼(④)
-  int? _selectedId;
+  String? _selectedId;
   late Future<List<RouteOption>> _future;
 
   @override
@@ -89,7 +101,9 @@ class _RouteListPaneState extends State<RouteListPane> {
   }
 
   // GET /routes?appointmentId=..&_sort=.. — 정렬은 json-server 가 한다
-  void _load() => _future = Api.routes(widget.appointmentId, _sort);
+  void _load() => _future = context
+      .read<ScheduleViewModel>()
+      .fetchRoutes(widget.appointmentId, _sort);
 
   @override
   Widget build(BuildContext context) {
@@ -185,7 +199,8 @@ class _RouteListPaneState extends State<RouteListPane> {
               borderRadius: BorderRadius.circular(10),
             ),
             child: Text('${_sort.description} 보여줘요 · ${routes.length}개 경로',
-                style: const TextStyle(fontSize: 12.5, color: AppColors.subText)),
+                style:
+                    const TextStyle(fontSize: 12.5, color: AppColors.subText)),
           ),
         ),
         // ③ 경로 카드 목록 — ListView.builder + Card
@@ -313,8 +328,8 @@ class RouteCard extends StatelessWidget {
                   ),
                   const SizedBox(height: 2),
                   Text('${route.departAt} 출발 → ${route.arriveAt} 도착',
-                      style:
-                          const TextStyle(fontSize: 13, color: AppColors.subText)),
+                      style: const TextStyle(
+                          fontSize: 13, color: AppColors.subText)),
                   const SizedBox(height: 10),
                   ClipRRect(
                     borderRadius: BorderRadius.circular(4),
