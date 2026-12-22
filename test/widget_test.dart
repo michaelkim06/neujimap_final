@@ -150,10 +150,14 @@ void main() {
 
     // Switch to Last Train tab sharing the same ScheduleViewModel.
     await tester.tap(find.text('막차 모드'));
-    await tester.pumpAndSettle();
+    for (var i = 0; i < 10 && find.text('2호선 막차 찾기').evaluate().isEmpty; i++) {
+      await tester.pump(const Duration(milliseconds: 100));
+    }
     expect(find.text('2호선 막차 찾기'), findsOneWidget);
     expect(find.text('집 가는 막차 출발까지'), findsNothing);
-    expect(find.text('운행일 분류 (CSV 원본 WEEKTAG)'), findsOneWidget);
+    expect(find.textContaining('운행 기준 날짜:'), findsOneWidget);
+    expect(find.byType(DropdownButtonFormField<String>), findsNothing);
+    expect(find.text('DAY · 평일 (원본 코드)'), findsNothing);
   });
 
   testWidgets('Line 2 form displays a destination-verified recommendation',
@@ -192,7 +196,6 @@ void main() {
     await tester.pumpWidget(NeujiMapApp(viewModel: vm));
     await tester.pumpAndSettle();
     await _openLastTrainTab(tester);
-    await _selectDayCategory(tester);
 
     await _chooseStation(tester, '출발역');
     await _chooseStation(tester, '도착역');
@@ -220,7 +223,6 @@ void main() {
     await tester.pumpWidget(NeujiMapApp(viewModel: vm));
     await tester.pumpAndSettle();
     await _openLastTrainTab(tester);
-    await _selectDayCategory(tester);
     await tester.pumpAndSettle();
 
     expect(find.text('Line 2 시간표를 불러오지 못했습니다.'), findsOneWidget);
@@ -240,7 +242,6 @@ void main() {
     await tester.pumpWidget(NeujiMapApp(viewModel: vm));
     await tester.pumpAndSettle();
     await _openLastTrainTab(tester);
-    await _selectDayCategory(tester);
     await tester.pumpAndSettle();
 
     final walkingField = find.descendant(
@@ -370,13 +371,6 @@ Future<void> _chooseStation(WidgetTester tester, String station) async {
 
 Future<void> _openLastTrainTab(WidgetTester tester) async {
   await tester.tap(find.text('막차 모드'));
-  await tester.pumpAndSettle();
-}
-
-Future<void> _selectDayCategory(WidgetTester tester) async {
-  await tester.tap(find.byType(DropdownButtonFormField<String>));
-  await tester.pumpAndSettle();
-  await tester.tap(find.text('DAY · 평일 (원본 코드)').last);
   await tester.pumpAndSettle();
 }
 

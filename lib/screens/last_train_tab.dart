@@ -3,6 +3,7 @@ import 'package:flutter/services.dart';
 import 'package:provider/provider.dart';
 
 import '../data/line2_last_train_calculator.dart';
+import '../data/line2_service_day_resolver.dart';
 import '../schedule_view_model.dart';
 import '../theme.dart';
 
@@ -15,15 +16,9 @@ class LastTrainTab extends StatefulWidget {
 
 class _LastTrainTabState extends State<LastTrainTab>
     with AutomaticKeepAliveClientMixin {
-  static const _serviceCategories = <String, String>{
-    'DAY': 'DAY · 평일 (원본 코드)',
-    'SAT': 'SAT · 토요일 (원본 코드)',
-    'END': 'END · 의미 미확인 (원본 코드)',
-    '': 'WEEKTAG 공란 · 의미 미확인 (원본 값)',
-  };
-
   final _formKey = GlobalKey<FormState>();
   final _walkingController = TextEditingController(text: '10');
+  late final Line2ServiceDayResolver _serviceDayResolver;
   String? _weekTag;
   String? _originStation;
   String? _destinationStation;
@@ -37,18 +32,34 @@ class _LastTrainTabState extends State<LastTrainTab>
   Line2LastTrainRecommendation? _recommendation;
 
   @override
+  void initState() {
+    super.initState();
+    _serviceDayResolver = Line2ServiceDayResolver();
+    _weekTag = _serviceDayResolver.weekTagFor(_serviceDate);
+    if (_weekTag != null) {
+      _loadingStations = true;
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        if (mounted && _weekTag != null) _loadStations(_weekTag!);
+      });
+    }
+  }
+
+  @override
   bool get wantKeepAlive => true;
 
   @override
   void dispose() {
     _walkingController.dispose();
+    _serviceDayResolver.dispose();
     super.dispose();
   }
 
-  Future<void> _selectServiceCategory(String? weekTag) async {
+  Future<void> _loadServiceDate(DateTime serviceDate) async {
+    final weekTag = _serviceDayResolver.weekTagFor(serviceDate);
     setState(() {
       _weekTag = weekTag;
       _stations = const [];
+      _loadingStations = false;
       _originStation = null;
       _destinationStation = null;
       _stationLoadError = null;
@@ -100,12 +111,8 @@ class _LastTrainTabState extends State<LastTrainTab>
       helpText: '운행 기준 날짜 선택',
     );
     if (date == null || !mounted) return;
-    setState(() {
-      _serviceDate = DateUtils.dateOnly(date);
-      _recommendation = null;
-      _calculationError = null;
-      _inputMessage = null;
-    });
+    _serviceDate = DateUtils.dateOnly(date);
+    await _loadServiceDate(_serviceDate);
   }
 
   void _clearCalculationState() {
@@ -121,7 +128,7 @@ class _LastTrainTabState extends State<LastTrainTab>
       _recommendation = null;
     });
     if (_weekTag == null) {
-      setState(() => _inputMessage = '운행일 분류를 먼저 선택해 주세요.');
+      setState(() => _inputMessage = _unsupportedScheduleMessage);
       return;
     }
     if (_loadingStations) return;
@@ -178,13 +185,6 @@ class _LastTrainTabState extends State<LastTrainTab>
           style: TextStyle(color: AppColors.subText),
         ),
         const SizedBox(height: 16),
-        _serviceCategoryField(),
-        const SizedBox(height: 8),
-        const Text(
-          'END와 공란은 CSV 원본 코드 그대로 표시하며 의미를 추정하지 않습니다.',
-          style: TextStyle(fontSize: 12, color: AppColors.subText),
-        ),
-        const SizedBox(height: 16),
         OutlinedButton.icon(
           onPressed: _selectServiceDate,
           icon: const Icon(Icons.calendar_today_outlined),
@@ -196,7 +196,18 @@ class _LastTrainTabState extends State<LastTrainTab>
           style: TextStyle(fontSize: 12, color: AppColors.subText),
         ),
         const SizedBox(height: 16),
-        if (_loadingStations)
+        if (_weekTag == null)
+          _unsupportedScheduleView()
+        else if (_weekTag == 'DAY')
+          const Text('평일 시간표를 사용합니다.',
+              style: TextStyle(color: AppColors.subText))
+        else
+          const Text('토요일 시간표를 사용합니다.',
+              style: TextStyle(color: AppColors.subText)),
+        const SizedBox(height: 12),
+        if (_weekTag == null)
+          const SizedBox.shrink()
+        else if (_loadingStations)
           const Padding(
             padding: EdgeInsets.symmetric(vertical: 12),
             child: LinearProgressIndicator(),
@@ -223,9 +234,9 @@ class _LastTrainTabState extends State<LastTrainTab>
               _clearCalculationState();
             }),
           ),
-        ] else
+        ]         else
           const Text(
-            '운행일 분류를 선택하면 해당 원본 시간표의 역 목록을 불러옵니다.',
+            '선택한 날짜의 역 목록을 불러올 수 없습니다.',
             style: TextStyle(color: AppColors.subText),
           ),
         const SizedBox(height: 12),
@@ -258,7 +269,10 @@ class _LastTrainTabState extends State<LastTrainTab>
         const SizedBox(height: 16),
         FilledButton.icon(
           onPressed:
-              _calculating || _loadingStations || _stationLoadError != null
+              _weekTag == null ||
+                      _calculating ||
+                      _loadingStations ||
+                      _stationLoadError != null
                   ? null
                   : _calculate,
           icon: _calculating
@@ -288,22 +302,13 @@ class _LastTrainTabState extends State<LastTrainTab>
     );
   }
 
-  Widget _serviceCategoryField() => DropdownButtonFormField<String>(
-        initialValue: _weekTag,
-        isExpanded: true,
-        decoration: const InputDecoration(
-          labelText: '운행일 분류 (CSV 원본 WEEKTAG)',
-          border: OutlineInputBorder(),
-        ),
-        items: _serviceCategories.entries
-            .map(
-              (entry) => DropdownMenuItem(
-                value: entry.key,
-                child: Text(entry.value, overflow: TextOverflow.ellipsis),
-              ),
-            )
-            .toList(),
-        onChanged: _selectServiceCategory,
+  static const _unsupportedScheduleMessage =
+      '일요일·공휴일 또는 공휴일 정보가 검증되지 않은 날짜는 시간표 분류를 확인할 수 없어 막차 계산을 지원하지 않습니다. 평일이나 토요일 날짜를 선택해 주세요.';
+
+  Widget _unsupportedScheduleView() => Container(
+        padding: const EdgeInsets.all(14),
+        decoration: cardBox(border: AppColors.urgentBorder),
+        child: const Text(_unsupportedScheduleMessage),
       );
 
   Widget _stationField({
@@ -406,7 +411,8 @@ class _LastTrainTabState extends State<LastTrainTab>
           const SizedBox(height: 8),
           Text(
             '열차 ${recommendation.originRecord.trainNumber} · '
-            '${_serviceCategories[_weekTag] ?? _weekTag} · 걷는 시간과 안전 여유 5분 포함',
+            '${_weekTag == 'DAY' ? '평일' : '토요일'} 시간표 · '
+                '걷는 시간과 안전 여유 5분 포함',
             style: const TextStyle(color: Colors.white70, fontSize: 12),
           ),
         ],
