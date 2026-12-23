@@ -14,7 +14,7 @@ flowchart TB
     HomeSettings["SavedHomeProfileDialog"]
     Routes["RouteListScreen / RouteListPane"]
     Last["LastTrainTab"]
-    Dark["DarkPatternComparisonScreen"]
+    Dark["DarkPatternComparisonScreen (compact section)"]
   end
 
   subgraph DEPARTURE["약속 출발 정보"]
@@ -27,7 +27,6 @@ flowchart TB
   Provider --> VM
   Home --> Appt
   Home --> Last
-  Home --> Dark
   Home --> Form
   Home --> Routes
 
@@ -37,6 +36,7 @@ flowchart TB
   HomeSettings --> VM
   Routes --> VM
   Last --> VM
+  Last -->|막차 결과 아래 교육용 비교| Dark
   Appt -->|약속 일시와 입력 시간| DepartureCalculator
   VM -->|로컬 출발 설정| Appt
   VM --> LocalSettings --> Preferences
@@ -67,6 +67,6 @@ flowchart TB
 
 `NeujiMapApp`이 `ScheduleViewModel`을 Provider로 제공하고, 약속·막차 화면과 약속 입력 폼이 이를 공유한다. 약속·경로 데이터는 Repository와 API를 통해 json-server에서 읽고 쓴다. 약속의 권장 출발 시각은 약속 도착 일시와 사용자가 입력한 이동 시간·안전 여유로 계산한다. 출발 설정과 수동 입력한 내 집 정보는 SharedPreferences에 로컬 저장하며 서버로 보내지 않는다.
 
-Line 2 시간표는 앱에 포함된 CSV 자산을 `rootBundle`로 읽고 파서가 분류별 레코드로 변환해 캐시한다. 앱의 날짜 분류는 검증 가능한 평일 `DAY`와 토요일 `SAT`만 계산에 사용한다. Android 출발 알림은 별도의 알림 서비스가 예약하며, 다크패턴 비교 화면은 이 서비스를 호출하지 않는 교육용 시뮬레이션이다.
+Line 2 시간표는 앱에 포함된 CSV 자산을 `rootBundle`로 읽고 파서가 분류별 레코드로 변환해 캐시한다. 앱의 날짜 분류는 검증 가능한 평일 `DAY`와 토요일 `SAT`만 계산에 사용한다. Android 출발 알림은 막차 결과 카드의 실제 체크박스가 알림 서비스에 요청한다. 인접한 교육용 다크패턴 비교 섹션은 별도 시뮬레이션이며 알림 서비스를 호출하지 않는다.
 
 약속 경로 목록은 json-server의 데모 자료이며 약속 출발 시각 계산에 사용되지 않는다. 저장한 집 주소로 이동 시간을 계산하지 않는다. GPS·지도·실시간 지하철 API·AI 음성 기능은 구현되어 있지 않다.

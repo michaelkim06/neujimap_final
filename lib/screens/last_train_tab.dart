@@ -9,9 +9,21 @@ import '../data/line2_last_train_calculator.dart';
 import '../data/line2_service_day_resolver.dart';
 import '../schedule_view_model.dart';
 import '../theme.dart';
+import 'dark_pattern_comparison_screen.dart';
 
 class LastTrainTab extends StatefulWidget {
-  const LastTrainTab({super.key});
+  final bool honestVersionSelected;
+  final bool honestPromptDismissed;
+  final ValueChanged<bool> onVersionChanged;
+  final VoidCallback onDismissHonestPrompt;
+
+  const LastTrainTab({
+    super.key,
+    required this.honestVersionSelected,
+    required this.honestPromptDismissed,
+    required this.onVersionChanged,
+    required this.onDismissHonestPrompt,
+  });
 
   @override
   State<LastTrainTab> createState() => _LastTrainTabState();
@@ -397,6 +409,14 @@ class _LastTrainTabState extends State<LastTrainTab>
         if (_recommendation != null) ...[
           const SizedBox(height: 16),
           _recommendationCard(_recommendation!),
+          const SizedBox(height: 8),
+          DarkPatternComparisonScreen(
+            compact: true,
+            honestVersionSelected: widget.honestVersionSelected,
+            honestPromptDismissed: widget.honestPromptDismissed,
+            onVersionChanged: widget.onVersionChanged,
+            onDismissHonestPrompt: widget.onDismissHonestPrompt,
+          ),
         ],
       ],
     );

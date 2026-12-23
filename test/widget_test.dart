@@ -144,6 +144,7 @@ class FakeDepartureAlarmService implements DepartureAlarmService {
   String? destinationStation;
   Object? scheduleError;
   Object? cancelError;
+  int scheduleCalls = 0;
   int cancelCalls = 0;
 
   @override
@@ -152,6 +153,7 @@ class FakeDepartureAlarmService implements DepartureAlarmService {
     required String originStation,
     required String destinationStation,
   }) async {
+    scheduleCalls++;
     if (scheduleError != null) throw scheduleError!;
     scheduledLeaveAt = recommendedLeaveAt;
     this.originStation = originStation;
@@ -183,6 +185,7 @@ void main() {
     await tester.pumpAndSettle();
 
     expect(find.text('늦지맵'), findsOneWidget);
+    expect(find.text('다크패턴 비교'), findsNothing);
     expect(find.text('강남역 저녁 약속'), findsOneWidget);
     expect(find.text('출발 정보 입력 필요'), findsOneWidget);
     expect(find.text('18:12'), findsNothing);
@@ -322,87 +325,82 @@ void main() {
   });
 
   testWidgets(
-      'Dark pattern comparison distinguishes repeated and honest refusal',
+      'Embedded dark-pattern comparison respects refusal without alarms',
       (WidgetTester tester) async {
     tester.view.physicalSize = const Size(400, 900);
     tester.view.devicePixelRatio = 1.0;
     addTearDown(tester.view.reset);
 
+    final service = FakeDepartureAlarmService();
+    final vm = ScheduleViewModel(
+      repository: FakeScheduleRepository(),
+      departureAlarmService: service,
+      line2TimetableRepository:
+          FakeLine2TimetableRepository(_line2TestRecords()),
+    );
+    addTearDown(vm.dispose);
     await tester.pumpWidget(
-      NeujiMapApp(
-          viewModel: ScheduleViewModel(repository: FakeScheduleRepository())),
+      NeujiMapApp(viewModel: vm),
     );
     await tester.pumpAndSettle();
-    await _openMainMode(tester, '다크패턴 비교');
+    await _calculateLine2Recommendation(tester);
 
-    expect(find.text('교육용 시뮬레이션'), findsOneWidget);
-    expect(find.text('막차 알람을 설정하시겠어요?'), findsOneWidget);
-
-    await tester.tap(find.text('괜찮아요'));
-    await tester.pumpAndSettle();
-    await tester.tap(find.text('괜찮아요'));
-    await tester.pumpAndSettle();
-    expect(find.text('막차 알람을 설정하시겠어요?'), findsOneWidget);
-
-    await tester.tap(find.text('정직한 버전 (○)').first);
-    await tester.pumpAndSettle();
-    await tester.tap(find.text('괜찮아요'));
-    await tester.pumpAndSettle();
-    expect(find.text('막차 알람을 설정하시겠어요?'), findsNothing);
-
-    await _openMainMode(tester, '약속 모드');
-    await _openMainMode(tester, '다크패턴 비교');
-    expect(find.text('요청을 닫았어요. 이 데모 세션에서는 다시 표시하지 않습니다.'), findsOneWidget);
-    expect(find.text('막차 알람을 설정하시겠어요?'), findsNothing);
-
-    await tester.tap(find.text('다크패턴 예시 (×)').first);
-    await tester.pumpAndSettle();
-    expect(find.text('막차 알람을 설정하시겠어요?'), findsOneWidget);
-    await tester.tap(find.text('괜찮아요'));
-    await tester.pumpAndSettle();
-    expect(find.text('막차 알람을 설정하시겠어요?'), findsOneWidget);
-
-    await tester.tap(find.text('정직한 버전 (○)').first);
-    await tester.pumpAndSettle();
-    expect(find.text('막차 알람을 설정하시겠어요?'), findsNothing);
-  });
-
-  testWidgets('Dark pattern alarm button is only a simulation',
-      (WidgetTester tester) async {
-    tester.view.physicalSize = const Size(400, 900);
-    tester.view.devicePixelRatio = 1.0;
-    addTearDown(tester.view.reset);
-
-    final vm = ScheduleViewModel(repository: FakeScheduleRepository());
-    await tester.pumpWidget(NeujiMapApp(viewModel: vm));
-    await tester.pumpAndSettle();
-    await _openMainMode(tester, '다크패턴 비교');
-
-    await tester.tap(find.text('알람 설정'));
+    final sectionTitle = find.text('교육용 다크패턴 비교');
+    await tester.ensureVisible(sectionTitle);
+    expect(sectionTitle, findsOneWidget);
+    await tester.tap(sectionTitle);
     await tester.pumpAndSettle();
 
+    expect(find.text('다크패턴 예시 (×)'), findsOneWidget);
+    expect(find.text('정직한 버전 (○)'), findsOneWidget);
+    expect(find.byKey(const Key('dark-pattern-request')), findsOneWidget);
+
+    final refusalButton = find.byKey(const Key('simulated-refusal-button'));
+    await _scrollComparisonChildIntoView(tester, refusalButton);
+    await tester.tap(refusalButton);
+    await tester.pumpAndSettle();
+    await _scrollComparisonChildIntoView(tester, refusalButton);
+    await tester.tap(refusalButton);
+    await tester.pumpAndSettle();
+    expect(find.byKey(const Key('dark-pattern-request')), findsOneWidget);
+
+    final simulatedAlarmButton =
+        find.byKey(const Key('simulated-alarm-button'));
+    await _scrollComparisonChildIntoView(tester, simulatedAlarmButton);
+    await tester.tap(simulatedAlarmButton);
+    await tester.pumpAndSettle();
     expect(
       find.text('교육용 시뮬레이션입니다. 실제 알람은 설정되지 않았어요.'),
       findsOneWidget,
     );
+    expect(service.scheduleCalls, 0);
+    expect(service.cancelCalls, 0);
     expect(vm.lastTrainAlarmOn, isFalse);
-  });
+    await tester.pump(const Duration(seconds: 5));
 
-  testWidgets('Dark pattern comparison is accessible from wide navigation',
-      (WidgetTester tester) async {
-    tester.view.physicalSize = const Size(900, 800);
-    tester.view.devicePixelRatio = 1.0;
-    addTearDown(tester.view.reset);
-
-    await tester.pumpWidget(
-      NeujiMapApp(
-          viewModel: ScheduleViewModel(repository: FakeScheduleRepository())),
-    );
+    final honestVersionButton = find.text('정직한 버전 (○)');
+    await _scrollComparisonChildIntoView(tester, honestVersionButton);
+    await tester.tap(honestVersionButton);
     await tester.pumpAndSettle();
-    await _openMainMode(tester, '다크패턴 비교');
+    await _scrollComparisonChildIntoView(tester, refusalButton);
+    await tester.tap(find.byKey(const Key('simulated-refusal-button')));
+    await tester.pumpAndSettle();
+    expect(find.byKey(const Key('dark-pattern-request')), findsNothing);
+    expect(
+      find.text('요청을 닫았어요. 이 데모 세션에서는 다시 표시하지 않습니다.'),
+      findsOneWidget,
+    );
 
-    expect(find.text('다크패턴 비교'), findsNWidgets(2));
-    expect(find.text('막차 알람을 설정하시겠어요?'), findsOneWidget);
+    await tester.tap(find.text('약속 모드'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('막차 모드'));
+    await tester.pumpAndSettle();
+    await tester.ensureVisible(sectionTitle);
+    expect(
+      find.text('요청을 닫았어요. 이 데모 세션에서는 다시 표시하지 않습니다.'),
+      findsOneWidget,
+    );
+    expect(find.byKey(const Key('dark-pattern-request')), findsNothing);
   });
 
   testWidgets('wide mode transitions respect reduced-motion settings',
@@ -411,7 +409,11 @@ void main() {
     tester.view.devicePixelRatio = 1.0;
     addTearDown(tester.view.reset);
 
-    final vm = ScheduleViewModel(repository: FakeScheduleRepository());
+    final vm = ScheduleViewModel(
+      repository: FakeScheduleRepository(),
+      line2TimetableRepository:
+          FakeLine2TimetableRepository(_line2TestRecords()),
+    );
     addTearDown(vm.dispose);
     await tester.pumpWidget(
       _reducedMotionHomeApp(vm),
@@ -422,8 +424,9 @@ void main() {
         tester.widgetList<AnimatedSwitcher>(find.byType(AnimatedSwitcher));
     expect(switchers.any((switcher) => switcher.duration == Duration.zero),
         isTrue);
-    await _openMainMode(tester, '다크패턴 비교');
-    expect(find.text('막차 알람을 설정하시겠어요?'), findsOneWidget);
+    await _calculateLine2Recommendation(tester, wide: true);
+    expect(find.text('교육용 다크패턴 비교'), findsOneWidget);
+    expect(find.text('다크패턴 비교'), findsNothing);
   });
 
   testWidgets('phone tabs disable swiping with reduced motion',
@@ -538,6 +541,7 @@ void main() {
     await tester.pumpAndSettle();
 
     expect(vm.lastTrainAlarmOn, isTrue);
+    expect(service.scheduleCalls, 1);
     expect(service.scheduledLeaveAt,
         departure.subtract(const Duration(minutes: 15)));
     expect(service.originStation, '출발역');
@@ -741,8 +745,49 @@ Future<void> _openLastTrainTab(WidgetTester tester) async {
   await tester.pumpAndSettle();
 }
 
-Future<void> _openMainMode(WidgetTester tester, String label) async {
-  await tester.tap(find.text(label).first);
+Future<void> _calculateLine2Recommendation(
+  WidgetTester tester, {
+  bool wide = false,
+}) async {
+  if (wide) {
+    await tester.tap(find.text('막차').last);
+  } else {
+    await _openLastTrainTab(tester);
+  }
+  await tester.pumpAndSettle();
+  await _chooseStation(tester, '출발역');
+  await _chooseStation(tester, '도착역');
+  await tester.ensureVisible(find.text('막차 확인'));
+  await tester.tap(find.text('막차 확인'));
+  await tester.pumpAndSettle();
+  await tester.ensureVisible(find.text('목적지까지 확인된 막차'));
+  await tester.pumpAndSettle();
+  final recommendationCard = find.text('목적지까지 확인된 막차');
+  final resultListView = find
+      .ancestor(of: recommendationCard, matching: find.byType(ListView))
+      .first;
+  final resultScrollable = find
+      .descendant(of: resultListView, matching: find.byType(Scrollable))
+      .first;
+  await tester.scrollUntilVisible(
+    find.text('교육용 다크패턴 비교'),
+    200,
+    scrollable: resultScrollable,
+  );
+  await tester.pumpAndSettle();
+}
+
+Future<void> _scrollComparisonChildIntoView(
+  WidgetTester tester,
+  Finder child,
+) async {
+  final section = find.byKey(const Key('dark-pattern-comparison-section'));
+  final resultListView =
+      find.ancestor(of: section, matching: find.byType(ListView)).first;
+  final sectionScrollable = find
+      .descendant(of: resultListView, matching: find.byType(Scrollable))
+      .first;
+  await tester.scrollUntilVisible(child, 100, scrollable: sectionScrollable);
   await tester.pumpAndSettle();
 }
 
@@ -786,4 +831,29 @@ String _serviceTime(DateTime serviceStart, DateTime time) {
   final hours = offset.inHours.toString().padLeft(2, '0');
   final minutes = (offset.inMinutes % 60).toString().padLeft(2, '0');
   return '$hours:$minutes:00';
+}
+
+List<Line2TimetableRecord> _line2TestRecords() {
+  final now = DateTime.now().toUtc().add(const Duration(hours: 9));
+  final serviceStart = DateTime.utc(now.year, now.month, now.day);
+  final departure = DateTime.utc(
+    serviceStart.year,
+    serviceStart.month,
+    serviceStart.day,
+    now.hour,
+    now.minute,
+  ).add(const Duration(minutes: 60));
+  final arrival = departure.add(const Duration(minutes: 8));
+  return [
+    _line2Record(
+      rowNumber: 1,
+      stationName: '출발역',
+      departureTime: _serviceTime(serviceStart, departure),
+    ),
+    _line2Record(
+      rowNumber: 2,
+      stationName: '도착역',
+      stt: _serviceTime(serviceStart, arrival),
+    ),
+  ];
 }
