@@ -988,7 +988,7 @@ void main() {
   });
 
   testWidgets(
-      'Embedded dark-pattern comparison respects refusal without alarms',
+      'dark-pattern comparison dialog preserves refusal behavior without alarms',
       (WidgetTester tester) async {
     tester.view.physicalSize = const Size(400, 900);
     tester.view.devicePixelRatio = 1.0;
@@ -1008,28 +1008,40 @@ void main() {
     await tester.pumpAndSettle();
     await _calculateLine2Recommendation(tester);
 
-    final sectionTitle = find.text('교육용 다크패턴 비교');
-    await tester.ensureVisible(sectionTitle);
-    expect(sectionTitle, findsOneWidget);
-    await tester.tap(sectionTitle);
+    final openComparison =
+        find.byKey(const Key('open-dark-pattern-comparison'));
+    expect(openComparison, findsOneWidget);
+    await tester.tap(openComparison);
     await tester.pumpAndSettle();
 
-    expect(find.text('다크패턴 예시 (×)'), findsOneWidget);
+    expect(find.text('교육용 시뮬레이션'), findsNWidgets(2));
+    expect(find.text('다크패턴 예시 (×)'), findsNWidgets(2));
     expect(find.text('정직한 버전 (○)'), findsOneWidget);
     expect(find.byKey(const Key('dark-pattern-request')), findsOneWidget);
 
+    final dialogScrollable = find
+        .descendant(
+          of: find.byType(AlertDialog),
+          matching: find.byType(Scrollable),
+        )
+        .last;
     final refusalButton = find.byKey(const Key('simulated-refusal-button'));
-    await _scrollComparisonChildIntoView(tester, refusalButton);
-    await tester.tap(refusalButton);
-    await tester.pumpAndSettle();
-    await _scrollComparisonChildIntoView(tester, refusalButton);
+    await tester.scrollUntilVisible(
+      refusalButton,
+      100,
+      scrollable: dialogScrollable,
+    );
     await tester.tap(refusalButton);
     await tester.pumpAndSettle();
     expect(find.byKey(const Key('dark-pattern-request')), findsOneWidget);
 
     final simulatedAlarmButton =
         find.byKey(const Key('simulated-alarm-button'));
-    await _scrollComparisonChildIntoView(tester, simulatedAlarmButton);
+    await tester.scrollUntilVisible(
+      simulatedAlarmButton,
+      100,
+      scrollable: dialogScrollable,
+    );
     await tester.tap(simulatedAlarmButton);
     await tester.pumpAndSettle();
     expect(
@@ -1042,10 +1054,18 @@ void main() {
     await tester.pump(const Duration(seconds: 5));
 
     final honestVersionButton = find.text('정직한 버전 (○)');
-    await _scrollComparisonChildIntoView(tester, honestVersionButton);
+    await tester.scrollUntilVisible(
+      honestVersionButton,
+      100,
+      scrollable: dialogScrollable,
+    );
     await tester.tap(honestVersionButton);
     await tester.pumpAndSettle();
-    await _scrollComparisonChildIntoView(tester, refusalButton);
+    await tester.scrollUntilVisible(
+      refusalButton,
+      100,
+      scrollable: dialogScrollable,
+    );
     await tester.tap(find.byKey(const Key('simulated-refusal-button')));
     await tester.pumpAndSettle();
     expect(find.byKey(const Key('dark-pattern-request')), findsNothing);
@@ -1054,11 +1074,15 @@ void main() {
       findsOneWidget,
     );
 
+    await tester.tap(find.text('닫기'));
+    await tester.pumpAndSettle();
     await tester.tap(find.text('약속 모드'));
     await tester.pumpAndSettle();
     await tester.tap(find.text('막차 모드'));
     await tester.pumpAndSettle();
-    await tester.ensureVisible(sectionTitle);
+    await tester.ensureVisible(openComparison);
+    await tester.tap(openComparison);
+    await tester.pumpAndSettle();
     expect(
       find.text('요청을 닫았어요. 이 데모 세션에서는 다시 표시하지 않습니다.'),
       findsOneWidget,
@@ -1088,7 +1112,8 @@ void main() {
     expect(switchers.any((switcher) => switcher.duration == Duration.zero),
         isTrue);
     await _calculateLine2Recommendation(tester, wide: true);
-    expect(find.text('교육용 다크패턴 비교'), findsOneWidget);
+    expect(find.text('다크패턴 비교 체험'), findsOneWidget);
+    expect(find.text('교육용 시뮬레이션'), findsNothing);
     expect(find.text('다크패턴 비교'), findsNothing);
   });
 
@@ -1586,24 +1611,10 @@ Future<void> _calculateLine2Recommendation(
       .descendant(of: resultListView, matching: find.byType(Scrollable))
       .first;
   await tester.scrollUntilVisible(
-    find.text('교육용 다크패턴 비교'),
+    find.byKey(const Key('open-dark-pattern-comparison')),
     200,
     scrollable: resultScrollable,
   );
-  await tester.pumpAndSettle();
-}
-
-Future<void> _scrollComparisonChildIntoView(
-  WidgetTester tester,
-  Finder child,
-) async {
-  final section = find.byKey(const Key('dark-pattern-comparison-section'));
-  final resultListView =
-      find.ancestor(of: section, matching: find.byType(ListView)).first;
-  final sectionScrollable = find
-      .descendant(of: resultListView, matching: find.byType(Scrollable))
-      .first;
-  await tester.scrollUntilVisible(child, 100, scrollable: sectionScrollable);
   await tester.pumpAndSettle();
 }
 

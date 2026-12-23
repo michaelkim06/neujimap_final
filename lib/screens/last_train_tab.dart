@@ -487,15 +487,53 @@ class _LastTrainTabState extends State<LastTrainTab>
           const SizedBox(height: 16),
           _recommendationCard(_recommendation!),
           const SizedBox(height: 8),
-          DarkPatternComparisonScreen(
-            compact: true,
-            honestVersionSelected: widget.honestVersionSelected,
-            honestPromptDismissed: widget.honestPromptDismissed,
-            onVersionChanged: widget.onVersionChanged,
-            onDismissHonestPrompt: widget.onDismissHonestPrompt,
+          Align(
+            alignment: Alignment.centerLeft,
+            child: TextButton.icon(
+              key: const Key('open-dark-pattern-comparison'),
+              onPressed: _showDarkPatternComparison,
+              icon: const Icon(Icons.compare_arrows, size: 18),
+              label: const Text('다크패턴 비교 체험'),
+            ),
           ),
         ],
       ],
+    );
+  }
+
+  Future<void> _showDarkPatternComparison() async {
+    var honestVersionSelected = widget.honestVersionSelected;
+    var honestPromptDismissed = widget.honestPromptDismissed;
+
+    await showDialog<void>(
+      context: context,
+      builder: (dialogContext) => StatefulBuilder(
+        builder: (context, setDialogState) => AlertDialog(
+          title: const Text('교육용 시뮬레이션'),
+          content: SizedBox(
+            width: MediaQuery.sizeOf(context).width * 0.82,
+            height: MediaQuery.sizeOf(context).height * 0.62,
+            child: DarkPatternComparisonScreen(
+              honestVersionSelected: honestVersionSelected,
+              honestPromptDismissed: honestPromptDismissed,
+              onVersionChanged: (value) {
+                widget.onVersionChanged(value);
+                setDialogState(() => honestVersionSelected = value);
+              },
+              onDismissHonestPrompt: () {
+                widget.onDismissHonestPrompt();
+                setDialogState(() => honestPromptDismissed = true);
+              },
+            ),
+          ),
+          actions: [
+            TextButton(
+              onPressed: () => Navigator.pop(dialogContext),
+              child: const Text('닫기'),
+            ),
+          ],
+        ),
+      ),
     );
   }
 

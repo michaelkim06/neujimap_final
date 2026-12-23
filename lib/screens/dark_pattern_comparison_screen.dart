@@ -86,6 +86,7 @@ class DarkPatternComparisonScreen extends StatelessWidget {
                 const SizedBox(height: 8),
                 const Text(
                   '막차 알람을 설정하시겠어요?',
+                  key: Key('dark-pattern-request'),
                   style: TextStyle(fontSize: 18, fontWeight: FontWeight.w700),
                 ),
                 const SizedBox(height: 16),
@@ -93,6 +94,7 @@ class DarkPatternComparisonScreen extends StatelessWidget {
                   children: [
                     Expanded(
                       child: FilledButton(
+                        key: const Key('simulated-alarm-button'),
                         onPressed: () => _showSimulationNotice(context),
                         child: const Text('알람 설정'),
                       ),
@@ -100,6 +102,7 @@ class DarkPatternComparisonScreen extends StatelessWidget {
                     const SizedBox(width: 8),
                     Expanded(
                       child: OutlinedButton(
+                        key: const Key('simulated-refusal-button'),
                         onPressed: honestVersionSelected
                             ? onDismissHonestPrompt
                             : () {},
