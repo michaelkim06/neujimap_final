@@ -19,7 +19,7 @@
 
 ## 데모 영상
 
-- 데모 영상 (1분): [링크 넣기]
+- 데모 영상 (1분): [https://www.youtube.com/watch?v=M2oPp-YQGj8](https://www.youtube.com/watch?v=M2oPp-YQGj8)
 
 ## 실행 방법
 
@@ -86,7 +86,8 @@ Line 2 timetable assets are included under `assets/data/`. If the source CSV in
 - **상태관리**: 화면 공유 데이터와 API 작업은 Provider 기반 `ScheduleViewModel` 에서 처리
 - Line 2 화면은 검증된 한국 공휴일 달력(2024–2027)을 기준으로 평일은 `DAY`, 토요일은 `SAT` 시간표를 자동 선택. 일요일·공휴일·공휴일 데이터 미지원 연도는 계산하지 않으며 `END` 와 공란의 의미는 추정하지 않음
 - 실제 로그인 · 회원가입 · 결제 · 외부 유료 API · 실제 개인정보 없음
-- GPS·지도 선택·환승 경로·AI 음성 비서는 구현되지 않음
+- GPS·지도 선택·환승 경로는 구현되지 않음
+- 막차 정보에 대해 한국어 상황 인식 TTS 음성 안내를 구현했으며, 생성형 AI API가 아닌 규칙 기반입니다
 - 코드 주석 `// P0x` = 닐슨 원칙 번호, 비즈니스 명칭은 가이드 글 · 셀프 논증과 동일
 
 ## 비즈니스 명칭 (코드 주석 · 가이드 글 · 셀프 논증 공통)
