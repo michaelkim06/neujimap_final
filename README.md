@@ -88,4 +88,4 @@ Line 2 timetable assets are included under `assets/data/`. If the source CSV in
 `날짜별 운행일 자동 분류` · `출발역·도착역 검색` · `막차 확인 결과` ·
 `출발지 설정` · `빠른 출발지` · `주소 검색창` · `검색 결과 목록` · `출발지 확정`
 
-최종 제출 문서는 [docs/goal.md](docs/goal.md), [docs/progress.md](docs/progress.md), [docs/menu.md](docs/menu.md)에 정리했습니다. 실제 테스트·스크린샷·발표 자료 등 미제공 증빙은 해당 문서에서 별도로 표시합니다.
+최종 제출 문서는 [docs/goal.md](docs/goal.md), [docs/progress.md](docs/progress.md), [docs/menu.md](docs/menu.md), [docs/portfolio.md](docs/portfolio.md), [docs/architecture.md](docs/architecture.md), [docs/data_flow.md](docs/data_flow.md)에 정리했습니다. 실제 테스트·스크린샷·발표 자료 등 미제공 증빙은 해당 문서에서 별도로 표시합니다.
