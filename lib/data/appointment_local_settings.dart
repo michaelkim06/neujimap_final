@@ -2,8 +2,14 @@ import 'package:shared_preferences/shared_preferences.dart';
 
 class SavedHomeProfile {
   final String nameOrAddress;
+  final String? line2StationName;
+  final int? walkingMinutes;
 
-  const SavedHomeProfile(this.nameOrAddress);
+  const SavedHomeProfile(
+    this.nameOrAddress, {
+    this.line2StationName,
+    this.walkingMinutes,
+  });
 
   String get label => nameOrAddress.trim();
 }
@@ -31,6 +37,8 @@ abstract interface class AppointmentLocalSettingsStore {
 class SharedPreferencesAppointmentSettingsStore
     implements AppointmentLocalSettingsStore {
   static const _homeKey = 'neujimap.saved_home';
+  static const _homeLine2StationKey = 'neujimap.saved_home_line2_station';
+  static const _homeWalkingMinutesKey = 'neujimap.saved_home_walking_minutes';
   static const _originLabelKey = 'neujimap.departure_origin_label';
   static const _travelMinutesKey = 'neujimap.expected_travel_minutes';
   static const _safetyBufferKey = 'neujimap.safety_buffer_minutes';
@@ -40,9 +48,29 @@ class SharedPreferencesAppointmentSettingsStore
 
   @override
   Future<SavedHomeProfile?> loadSavedHome() async {
-    final value = (await _preferences).getString(_homeKey);
+    final preferences = await _preferences;
+    final value = preferences.getString(_homeKey);
     if (value == null || value.trim().isEmpty) return null;
-    return SavedHomeProfile(value);
+    final stationName = preferences.getString(_homeLine2StationKey)?.trim();
+    final walkingMinutes = preferences.getInt(_homeWalkingMinutesKey);
+    if (stationName == null || stationName.isEmpty) {
+      if (walkingMinutes != null) {
+        throw const FormatException(
+          'Stored home walking time requires a Line 2 station.',
+        );
+      }
+      return SavedHomeProfile(value);
+    }
+    if (walkingMinutes != null && walkingMinutes < 0) {
+      throw const FormatException(
+        'Stored home walking time cannot be negative.',
+      );
+    }
+    return SavedHomeProfile(
+      value,
+      line2StationName: stationName,
+      walkingMinutes: walkingMinutes,
+    );
   }
 
   @override
@@ -51,12 +79,39 @@ class SharedPreferencesAppointmentSettingsStore
     if (value.isEmpty) {
       throw ArgumentError.value(home.nameOrAddress, 'home');
     }
-    await (await _preferences).setString(_homeKey, value);
+    final stationName = home.line2StationName?.trim();
+    if (home.walkingMinutes != null && home.walkingMinutes! < 0) {
+      throw ArgumentError.value(home.walkingMinutes, 'walkingMinutes');
+    }
+    if ((stationName == null || stationName.isEmpty) &&
+        home.walkingMinutes != null) {
+      throw ArgumentError(
+        'A saved walking time requires a manually selected Line 2 station.',
+      );
+    }
+
+    final preferences = await _preferences;
+    await preferences.setString(_homeKey, value);
+    if (stationName == null || stationName.isEmpty) {
+      await preferences.remove(_homeLine2StationKey);
+      await preferences.remove(_homeWalkingMinutesKey);
+    } else {
+      await preferences.setString(_homeLine2StationKey, stationName);
+      final walkingMinutes = home.walkingMinutes;
+      if (walkingMinutes == null) {
+        await preferences.remove(_homeWalkingMinutesKey);
+      } else {
+        await preferences.setInt(_homeWalkingMinutesKey, walkingMinutes);
+      }
+    }
   }
 
   @override
   Future<void> deleteSavedHome() async {
-    await (await _preferences).remove(_homeKey);
+    final preferences = await _preferences;
+    await preferences.remove(_homeKey);
+    await preferences.remove(_homeLine2StationKey);
+    await preferences.remove(_homeWalkingMinutesKey);
   }
 
   @override

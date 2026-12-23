@@ -57,6 +57,7 @@ class ScheduleViewModel extends ChangeNotifier {
 
   late Future<List<Appointment>> _appointmentsFuture;
   late Future<LastTrain?> _lastTrainFuture;
+  late Future<void> _appointmentLocalSettingsReady;
 
   String get originLabel => _originLabel;
   Address? get originAddress => _originAddress;
@@ -75,8 +76,16 @@ class ScheduleViewModel extends ChangeNotifier {
 
   Future<List<Appointment>> get appointmentsFuture => _appointmentsFuture;
   Future<LastTrain?> get lastTrainFuture => _lastTrainFuture;
+  Future<void> get appointmentLocalSettingsReady =>
+      _appointmentLocalSettingsReady;
 
-  Future<void> loadAppointmentLocalSettings() async {
+  Future<void> loadAppointmentLocalSettings() {
+    final operation = _loadAppointmentLocalSettings();
+    _appointmentLocalSettingsReady = operation;
+    return operation;
+  }
+
+  Future<void> _loadAppointmentLocalSettings() async {
     _appointmentLocalSettingsLoading = true;
     _appointmentLocalSettingsError = null;
     notifyListeners();
@@ -181,8 +190,7 @@ class ScheduleViewModel extends ChangeNotifier {
         originLabel: home.label,
         expectedTravelMinutes:
             _appointmentDepartureSettings.expectedTravelMinutes,
-        safetyBufferMinutes:
-            _appointmentDepartureSettings.safetyBufferMinutes,
+        safetyBufferMinutes: _appointmentDepartureSettings.safetyBufferMinutes,
       ),
     );
   }
@@ -368,8 +376,7 @@ class ScheduleViewModel extends ChangeNotifier {
 
   void _replaceLocalAppointment(Appointment updated) {
     _appointments = [
-      for (final item in _appointments)
-        item.id == updated.id ? updated : item,
+      for (final item in _appointments) item.id == updated.id ? updated : item,
     ];
     _appointmentsFuture = Future.value(List.unmodifiable(_appointments));
   }

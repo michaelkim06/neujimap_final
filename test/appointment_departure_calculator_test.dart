@@ -2,9 +2,13 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:neujimap_v2/data/appointment_departure_calculator.dart';
 import 'package:neujimap_v2/models.dart';
 
-Appointment _appointment({String? date, String time = '08:00'}) =>
+Appointment _appointment({
+  String id = '1',
+  String? date,
+  String time = '08:00',
+}) =>
     Appointment(
-      id: '1',
+      id: id,
       title: '약속',
       arriveDate: date,
       arriveAt: time,
@@ -56,6 +60,23 @@ void main() {
         safetyBufferMinutes: 5,
       ),
       isNull,
+    );
+  });
+
+  test('sorts valid future appointments by their actual arrival date and time',
+      () {
+    final now = DateTime(2026, 4, 14, 8);
+    final appointments = [
+      _appointment(id: 'later', date: '2026-04-14', time: '10:00'),
+      _appointment(id: 'past', date: '2026-04-14', time: '07:59'),
+      _appointment(id: 'earlier', date: '2026-04-15', time: '07:00'),
+      _appointment(id: 'missing'),
+    ];
+
+    expect(
+      sortUpcomingAppointments(appointments, now: now)
+          .map((appointment) => appointment.id),
+      ['later', 'earlier'],
     );
   });
 }

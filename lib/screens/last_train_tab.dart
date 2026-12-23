@@ -37,6 +37,12 @@ class _LastTrainTabState extends State<LastTrainTab>
   String? _weekTag;
   String? _originStation;
   String? _destinationStation;
+  bool _originManuallyEdited = false;
+  bool _walkingManuallyEdited = false;
+  bool _originDefaultedFromHome = false;
+  bool _walkingDefaultedFromHome = false;
+  String? _appliedSavedHomeSignature;
+  TextEditingController? _originStationTextController;
   DateTime _serviceDate = DateUtils.dateOnly(_seoulNow());
   List<String> _stations = const [];
   bool _loadingStations = false;
@@ -71,6 +77,14 @@ class _LastTrainTabState extends State<LastTrainTab>
     super.dispose();
   }
 
+  @override
+  void didChangeDependencies() {
+    super.didChangeDependencies();
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (mounted) setState(_applySavedHomeDefaults);
+    });
+  }
+
   Future<void> _loadServiceDate(DateTime serviceDate) async {
     final weekTag = _serviceDayResolver.weekTagFor(serviceDate);
     final viewModel = context.read<ScheduleViewModel>();
@@ -80,6 +94,13 @@ class _LastTrainTabState extends State<LastTrainTab>
       _stations = const [];
       _loadingStations = false;
       _originStation = null;
+      _originStationTextController?.clear();
+      _originDefaultedFromHome = false;
+      if (_walkingDefaultedFromHome && !_walkingManuallyEdited) {
+        _walkingController.text = '10';
+      }
+      _walkingDefaultedFromHome = false;
+      _appliedSavedHomeSignature = null;
       _destinationStation = null;
       _stationLoadError = null;
       _inputMessage = null;
@@ -97,8 +118,9 @@ class _LastTrainTabState extends State<LastTrainTab>
       _stationLoadError = null;
     });
     try {
-      final records =
-          await context.read<ScheduleViewModel>().fetchLine2Timetable(weekTag);
+      final viewModel = context.read<ScheduleViewModel>();
+      final records = await viewModel.fetchLine2Timetable(weekTag);
+      await viewModel.appointmentLocalSettingsReady;
       final stations =
           records.map((record) => record.stationName).toSet().toList()..sort();
       if (!mounted || _weekTag != weekTag) return;
@@ -106,6 +128,7 @@ class _LastTrainTabState extends State<LastTrainTab>
         _stations = stations;
         _loadingStations = false;
       });
+      _applySavedHomeDefaults();
     } catch (error) {
       if (!mounted || _weekTag != weekTag) return;
       setState(() {
@@ -151,6 +174,55 @@ class _LastTrainTabState extends State<LastTrainTab>
       _alarmMessage = null;
     });
     if (shouldCancelAlarm) unawaited(_cancelStaleAlarm(viewModel));
+  }
+
+  void _applySavedHomeDefaults() {
+    final viewModel = context.read<ScheduleViewModel>();
+    if (viewModel.appointmentLocalSettingsLoading ||
+        _stations.isEmpty ||
+        _recommendation != null) {
+      return;
+    }
+
+    final home = viewModel.savedHome;
+    final signature = home == null
+        ? null
+        : '${home.label}|${home.line2StationName}|${home.walkingMinutes}';
+    if (signature == _appliedSavedHomeSignature) return;
+
+    if (_originDefaultedFromHome && !_originManuallyEdited) {
+      _originStation = null;
+      _originStationTextController?.clear();
+    }
+    if (_walkingDefaultedFromHome && !_walkingManuallyEdited) {
+      _walkingController.text = '10';
+    }
+    _originDefaultedFromHome = false;
+    _walkingDefaultedFromHome = false;
+    _appliedSavedHomeSignature = signature;
+
+    final station = home?.line2StationName;
+    if (home == null ||
+        station == null ||
+        !_stations.contains(station) ||
+        station == _destinationStation ||
+        _originManuallyEdited) {
+      return;
+    }
+
+    _originStation = station;
+    final controller = _originStationTextController;
+    if (controller != null && controller.text != station) {
+      controller.value = TextEditingValue(
+        text: station,
+        selection: TextSelection.collapsed(offset: station.length),
+      );
+    }
+    _originDefaultedFromHome = true;
+    if (home.walkingMinutes != null && !_walkingManuallyEdited) {
+      _walkingController.text = home.walkingMinutes.toString();
+      _walkingDefaultedFromHome = true;
+    }
   }
 
   Future<void> _cancelStaleAlarm(ScheduleViewModel viewModel) async {
@@ -275,6 +347,7 @@ class _LastTrainTabState extends State<LastTrainTab>
   @override
   Widget build(BuildContext context) {
     super.build(context);
+    context.watch<ScheduleViewModel>();
     return ListView(
       padding: const EdgeInsets.fromLTRB(Gap.screen, 16, Gap.screen, 24),
       children: [
@@ -320,6 +393,7 @@ class _LastTrainTabState extends State<LastTrainTab>
             label: '출발역',
             selectedStation: _originStation,
             onChanged: (value) => _updateInputs(() {
+              _originManuallyEdited = true;
               _originStation = value;
             }),
           ),
@@ -342,6 +416,7 @@ class _LastTrainTabState extends State<LastTrainTab>
           key: _formKey,
           child: TextFormField(
             controller: _walkingController,
+            key: const Key('line2-walking-minutes-field'),
             enabled: !_alarmBusy,
             keyboardType: TextInputType.number,
             inputFormatters: [FilteringTextInputFormatter.digitsOnly],
@@ -355,7 +430,9 @@ class _LastTrainTabState extends State<LastTrainTab>
               if (int.tryParse(value) == null) return '분 단위 숫자를 입력해 주세요.';
               return null;
             },
-            onChanged: (_) => _updateInputs(() {}),
+            onChanged: (_) => _updateInputs(() {
+              _walkingManuallyEdited = true;
+            }),
           ),
         ),
         const SizedBox(height: 8),
@@ -446,19 +523,22 @@ class _LastTrainTabState extends State<LastTrainTab>
         return _stations.where((station) => station.contains(query));
       },
       onSelected: (station) => onChanged(station),
-      fieldViewBuilder: (context, controller, focusNode, onFieldSubmitted) =>
-          TextField(
-        controller: controller,
-        focusNode: focusNode,
-        enabled: !_alarmBusy,
-        decoration: InputDecoration(
-          labelText: label,
-          hintText: '역 이름 검색 후 목록에서 선택',
-          border: const OutlineInputBorder(),
-          suffixIcon: const Icon(Icons.train_outlined),
-        ),
-        onChanged: (_) => onChanged(null),
-      ),
+      fieldViewBuilder: (context, controller, focusNode, onFieldSubmitted) {
+        if (label == '출발역') _originStationTextController = controller;
+        return TextField(
+          key: ValueKey('$key-field'),
+          controller: controller,
+          focusNode: focusNode,
+          enabled: !_alarmBusy,
+          decoration: InputDecoration(
+            labelText: label,
+            hintText: '역 이름 검색 후 목록에서 선택',
+            border: const OutlineInputBorder(),
+            suffixIcon: const Icon(Icons.train_outlined),
+          ),
+          onChanged: (_) => onChanged(null),
+        );
+      },
     );
   }
 

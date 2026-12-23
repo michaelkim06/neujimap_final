@@ -10,11 +10,12 @@
 | 대상 사용자 | 늦거나 막차를 놓치기 일쑤인 대학생·직장인 |
 
 - 입력한 약속을 저장하고 준비 상태를 확인하는 **약속 기능**
+- 다가오는 약속을 도착 시각 순으로 보고 선택할 수 있는 **약속 목록**
 - 약속 도착 시각에서 직접 입력한 이동 시간과 안전 여유를 빼서 권장 출발 시각을 계산하는 **출발 준비 기능**
 - 실제 서울 지하철 2호선 시간표로 목적지 도착이 확인되는 열차를 계산하는 **막차 기능**
 - 반복 간섭의 다크패턴과 정직한 대안을 비교하는 **교육용 시뮬레이션**
 
-내 집 이름·주소와 출발 설정은 기기에만 저장됩니다. 집 주소로 이동 시간을 계산하지 않습니다. 경로 선택 화면의 경로와 소요 시간은 데모 데이터이며 실제 이동 정보가 아닙니다.
+내 집 이름·주소, 선택적으로 저장한 2호선 역·걷는 시간과 출발 설정은 기기에만 저장됩니다. 역은 직접 선택하며 집 주소로 이동 시간을 계산하거나 역을 추정하지 않습니다. 경로 선택 화면의 경로와 소요 시간은 데모 데이터이며 실제 이동 정보가 아닙니다.
 
 ## 데모 영상
 
@@ -48,8 +49,8 @@ Line 2 timetable assets are included under `assets/data/`. If the source CSV in
 | 약속 | `lib/screens/appointment_tab.dart` | 홈의 약속 모드 |
 | 약속 추가 | `lib/screens/appointment_form_dialog.dart` | 약속 화면의 추가 버튼에서 폼 대화상자 |
 | 출발 정보 설정 | `lib/screens/appointment_departure_settings_dialog.dart` | 출발 표시명, 예상 이동 시간, 안전 여유 입력 |
-| 내 집 등록·수정 | `lib/screens/appointment_departure_settings_dialog.dart` | 이름 또는 주소를 기기에 저장·삭제 |
-| 데모 경로 | `lib/screens/route_list.dart` | 약속 화면에서 `Navigator.push`; 실제 이동 정보가 아님 |
+| 내 집 등록·수정 | `lib/screens/appointment_departure_settings_dialog.dart` | 이름 또는 주소와 선택적 2호선 역·걷는 시간을 기기에 저장·삭제 |
+| 데모 경로 | `lib/screens/route_list.dart` | 약속 화면의 보조 텍스트 링크에서 `Navigator.push`; 실제 이동 정보가 아님 |
 | 2호선 막차 찾기 | `lib/screens/last_train_tab.dart` | 홈의 막차 모드 |
 | 교육용 다크패턴 비교 | `lib/screens/dark_pattern_comparison_screen.dart` | 막차 결과의 실제 알람 설정 근처; 시뮬레이션은 알림을 설정하지 않음 |
 | 넓은 화면 내비게이션 | `lib/screens/home_screen.dart` | 폭 600px 이상에서 NavigationRail 사용 |
@@ -63,7 +64,7 @@ Line 2 timetable assets are included under `assets/data/`. If the source CSV in
 |---|---|
 | 로딩 | 모든 GET 에 0.8초 지연이 들어가 있음 |
 | 오류 | json-server 를 끄고 앱에서 새로고침 → "다시 시도" |
-| 빈 상태 (약속 없음) | `db.json` 의 `"appointments"` 를 `[]` 로 바꾸고 실행 → "예시 약속으로 둘러보기" |
+| 빈 상태 (약속 없음) | `db.json` 의 `"appointments"` 를 `[]` 로 바꾸고 실행 → 빈 안내와 "+ 약속 추가" 버튼 |
 | 출발 시각 계산 | 약속을 등록한 뒤 출발 정보에서 예상 이동 시간과 안전 여유 입력 |
 | 넓은 화면 | 크롬 창을 600px 이상으로 넓히기 |
 
@@ -72,6 +73,8 @@ Line 2 timetable assets are included under `assets/data/`. If the source CSV in
 - 약속 생성 폼은 제목·장소·날짜·도착 시각을 검증하고 json-server POST 로 저장
 - 약속 모드의 권장 출발 시각은 약속 도착 일시에서 사용자가 입력한 예상 이동 시간과 안전 여유를 빼서 계산. 약속 날짜·도착 시각 또는 이동 시간이 없으면 계산하지 않음
 - 출발지 표시명, 예상 이동 시간, 안전 여유와 수동 입력한 내 집 이름·주소는 SharedPreferences로 기기에 저장. 내 집 주소로 이동 시간을 추정하지 않음
+- 다가오는 약속은 실제 도착 날짜·시각 기준으로 정렬하고, 선택한 약속 상세와 출발 계산을 표시
+- 내 집에 2호선 역·걷는 시간을 선택적으로 저장할 수 있으며, 역 이름이 현재 시간표의 역 목록에 있을 때만 막차 모드 기본값으로 사용
 - 경로 선택 화면은 `db.json`의 데모 경로를 표시하며, 선택한 출발지와 무관하고 실제 이동 시간으로 사용할 수 없음
 - 일정 조회는 GET, 일정 생성은 POST, 준비 상태·경로 선택 변경은 PATCH 를 사용
 - 막차 화면은 `assets/data/` 의 실제 Line 2 CSV 추출본을 사용해 선택한 출발역에서 목적지까지 도착이 확인되는 직통 열차만 계산
@@ -86,7 +89,7 @@ Line 2 timetable assets are included under `assets/data/`. If the source CSV in
 
 ## 비즈니스 명칭 (코드 주석 · 가이드 글 · 셀프 논증 공통)
 
-`모드 전환` · `권장 출발 시각 계산` · `출발 정보 입력` · `내 집 등록` · `준비 체크리스트` · `데모 경로 보기` ·
+`모드 전환` · `다가오는 약속 목록` · `+ 약속 추가` · `권장 출발 시각 계산` · `출발 정보 입력` · `내 집 등록` · `준비 체크리스트` · `데모 경로 보기` ·
 `정렬 기준 칩` · `정렬 설명 줄` · `경로 카드 목록` · `경로 확정 버튼` ·
 `날짜별 운행일 자동 분류` · `출발역·도착역 검색` · `막차 확인 결과`
 

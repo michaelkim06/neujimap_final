@@ -1,8 +1,6 @@
 import 'package:flutter/material.dart';
-import 'package:provider/provider.dart';
 
 import '../models.dart';
-import '../schedule_view_model.dart';
 import '../theme.dart';
 import 'appointment_tab.dart';
 import 'last_train_tab.dart';
@@ -100,7 +98,10 @@ class _HomeScreenState extends State<HomeScreen>
   }
 
   AppointmentTab _appointmentTab() =>
-      AppointmentTab(onOpenDemoRoutes: _openRoutes);
+      AppointmentTab(
+        onAddAppointment: _createSchedule,
+        onOpenDemoRoutes: _openRoutes,
+      );
 
   LastTrainTab _lastTrainTab() => LastTrainTab(
         honestVersionSelected: _honestVersionSelected,
@@ -113,20 +114,19 @@ class _HomeScreenState extends State<HomeScreen>
 
   @override
   Widget build(BuildContext context) {
-    final vm = context.watch<ScheduleViewModel>();
     return Scaffold(
       body: SafeArea(
         child: LayoutBuilder(
           // 적응형 레이아웃 — 중단점 600
           builder: (context, box) =>
-              box.maxWidth >= 600 ? _wideLayout() : _phoneLayout(vm),
+              box.maxWidth >= 600 ? _wideLayout() : _phoneLayout(),
         ),
       ),
     );
   }
 
   // ───────── 폰 (약속 · 막차) ─────────
-  Widget _phoneLayout(ScheduleViewModel vm) {
+  Widget _phoneLayout() {
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
@@ -144,13 +144,6 @@ class _HomeScreenState extends State<HomeScreen>
               ),
               const SizedBox(width: 8),
               Text('늦지맵', style: Theme.of(context).textTheme.titleLarge),
-              const Spacer(),
-              if (_mode == Mode.appointment)
-                IconButton(
-                  tooltip: '약속 추가',
-                  icon: const Icon(Icons.add),
-                  onPressed: vm.isSaving ? null : _createSchedule,
-                ),
             ],
           ),
         ),

@@ -1,5 +1,24 @@
 import '../models.dart';
 
+List<Appointment> sortUpcomingAppointments(
+  Iterable<Appointment> appointments, {
+  required DateTime now,
+}) {
+  final upcoming = appointments.where((appointment) {
+    final arrivalAt = appointmentArrivalDateTime(appointment);
+    return arrivalAt != null && arrivalAt.isAfter(now);
+  }).toList();
+
+  upcoming.sort((left, right) {
+    final arrivalComparison = appointmentArrivalDateTime(left)!
+        .compareTo(appointmentArrivalDateTime(right)!);
+    return arrivalComparison != 0
+        ? arrivalComparison
+        : left.id.compareTo(right.id);
+  });
+  return upcoming;
+}
+
 DateTime? appointmentArrivalDateTime(Appointment appointment) {
   final date = appointment.arriveDate?.trim();
   final time = appointment.arriveAt.trim();

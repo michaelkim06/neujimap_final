@@ -66,7 +66,13 @@ void main() {
     SharedPreferences.setMockInitialValues({});
     final store = SharedPreferencesAppointmentSettingsStore();
 
-    await store.saveSavedHome(const SavedHomeProfile('한강 아파트 101동'));
+    await store.saveSavedHome(
+      const SavedHomeProfile(
+        '한강 아파트 101동',
+        line2StationName: '강남역',
+        walkingMinutes: 12,
+      ),
+    );
     await store.saveDepartureSettings(
       const AppointmentDepartureSettings(
         originLabel: '집',
@@ -76,7 +82,10 @@ void main() {
     );
 
     final reloadedStore = SharedPreferencesAppointmentSettingsStore();
-    expect((await reloadedStore.loadSavedHome())?.label, '한강 아파트 101동');
+    final savedHome = await reloadedStore.loadSavedHome();
+    expect(savedHome?.label, '한강 아파트 101동');
+    expect(savedHome?.line2StationName, '강남역');
+    expect(savedHome?.walkingMinutes, 12);
     expect(
       await reloadedStore.loadDepartureSettings(),
       isA<AppointmentDepartureSettings>()
@@ -86,6 +95,17 @@ void main() {
 
     await reloadedStore.deleteSavedHome();
     expect(await reloadedStore.loadSavedHome(), isNull);
+  });
+
+  test('saved home can omit a nearby Line 2 station', () async {
+    SharedPreferences.setMockInitialValues({});
+    final store = SharedPreferencesAppointmentSettingsStore();
+    await store.saveSavedHome(const SavedHomeProfile('회사 주소'));
+
+    final reloaded = await store.loadSavedHome();
+    expect(reloaded?.label, '회사 주소');
+    expect(reloaded?.line2StationName, isNull);
+    expect(reloaded?.walkingMinutes, isNull);
   });
 
   test('selecting saved home changes only the local departure label', () async {

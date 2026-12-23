@@ -13,9 +13,11 @@ import 'appointment_departure_settings_dialog.dart';
 /// S1 홈 · 약속 모드 — "언제 나가야 하지?"에 한 화면으로 답한다
 class AppointmentTab extends StatefulWidget {
   final void Function(Appointment appointment)? onOpenDemoRoutes;
+  final VoidCallback onAddAppointment;
 
   const AppointmentTab({
     super.key,
+    required this.onAddAppointment,
     this.onOpenDemoRoutes,
   });
 
@@ -27,6 +29,7 @@ class _AppointmentTabState extends State<AppointmentTab>
     with AutomaticKeepAliveClientMixin {
   late DateTime _now;
   Timer? _countdownTimer;
+  String? _selectedAppointmentId;
 
   @override
   void initState() {
@@ -50,69 +53,217 @@ class _AppointmentTabState extends State<AppointmentTab>
   Widget build(BuildContext context) {
     super.build(context);
     final vm = context.watch<ScheduleViewModel>();
-    return FutureBuilder<List<Appointment>>(
-      future: vm.appointmentsFuture,
-      builder: (context, snap) {
-        if (snap.connectionState != ConnectionState.done) {
-          return const LoadingView(message: '출발 시각 계산 중…');
-        }
-        if (snap.hasError) {
-          return ErrorView(
-            title: '약속 정보를 불러오지 못했어요',
-            onRetry: vm.retryAppointments,
-          );
-        }
-        final list = snap.data ?? [];
-        if (list.isEmpty) {
-          // S5 ③ 빈 상태 (약속 없음)
-          return EmptyView(
-            icon: Icons.event_note_outlined,
-            title: '아직 등록된 약속이 없어요',
-            message: '약속을 추가하면 언제 나가야 하는지\n여기에서 알려드려요.',
-            actionLabel: '예시 약속으로 둘러보기',
-            onAction: vm.loadSampleAppointments,
-          );
-        }
-        return _content(vm, list.first);
-      },
+    return Column(
+      children: [
+        Padding(
+          padding: const EdgeInsets.fromLTRB(Gap.screen, 10, Gap.screen, 0),
+          child: Align(
+            alignment: Alignment.centerRight,
+            child: Tooltip(
+              message: '약속 추가',
+              child: FilledButton.icon(
+                key: const Key('add-appointment-button'),
+                onPressed: vm.isSaving ? null : widget.onAddAppointment,
+                icon: const Icon(Icons.add),
+                label: const Text('약속 추가'),
+              ),
+            ),
+          ),
+        ),
+        Expanded(
+          child: FutureBuilder<List<Appointment>>(
+            future: vm.appointmentsFuture,
+            builder: (context, snap) {
+              if (snap.connectionState != ConnectionState.done) {
+                return const LoadingView(message: '출발 시각 계산 중…');
+              }
+              if (snap.hasError) {
+                return ErrorView(
+                  title: '약속 정보를 불러오지 못했어요',
+                  onRetry: vm.retryAppointments,
+                );
+              }
+              final upcoming = sortUpcomingAppointments(
+                snap.data ?? const [],
+                now: _now,
+              );
+              return _content(vm, upcoming);
+            },
+          ),
+        ),
+      ],
     );
   }
 
-  Widget _content(ScheduleViewModel vm, Appointment a) {
+  Widget _content(ScheduleViewModel vm, List<Appointment> upcoming) {
+    Appointment? selected;
+    for (final appointment in upcoming) {
+      if (appointment.id == _selectedAppointmentId) {
+        selected = appointment;
+        break;
+      }
+    }
+    selected ??= upcoming.isEmpty ? null : upcoming.first;
+
     return ListView(
       padding: const EdgeInsets.fromLTRB(Gap.screen, 12, Gap.screen, 24),
       children: [
-        _appointmentCard(a),
-        const SizedBox(height: 14),
-        _departureCalculationCard(vm, a),
-        if (a.prep.isNotEmpty) ...[
-          const SizedBox(height: 14),
-          _prepTimeline(vm, a),
-        ],
-        if (widget.onOpenDemoRoutes != null) ...[
-          const SizedBox(height: 14),
-          _demoRoutesCard(a),
+        _upcomingAppointments(upcoming),
+        if (selected == null)
+          _noUpcomingAppointments()
+        else ...[
+          const SizedBox(height: 12),
+          _appointmentCard(selected),
+          const SizedBox(height: 10),
+          _departureCalculationCard(vm, selected),
+          if (selected.prep.isNotEmpty) ...[
+            const SizedBox(height: 10),
+            _prepTimeline(vm, selected),
+          ],
+          if (widget.onOpenDemoRoutes != null)
+            Align(
+              alignment: Alignment.centerRight,
+              child: TextButton.icon(
+                onPressed: () => widget.onOpenDemoRoutes!(selected!),
+                icon: const Icon(Icons.route_outlined, size: 18),
+                label: const Text('데모 경로 보기'),
+              ),
+            ),
         ],
       ],
     );
   }
 
-  // 다음 약속 카드 — Card + ListTile 구성
+  Widget _upcomingAppointments(List<Appointment> upcoming) {
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        Row(
+          children: [
+            const Text(
+              '다가오는 약속',
+              style: TextStyle(fontSize: 14, fontWeight: FontWeight.w700),
+            ),
+            const SizedBox(width: 6),
+            Text(
+              '${upcoming.length}',
+              style: const TextStyle(fontSize: 12, color: AppColors.subText),
+            ),
+          ],
+        ),
+        const SizedBox(height: 8),
+        if (upcoming.isNotEmpty)
+          SizedBox(
+            height: 82,
+            child: ListView.separated(
+              scrollDirection: Axis.horizontal,
+              itemCount: upcoming.length,
+              separatorBuilder: (_, __) => const SizedBox(width: 8),
+              itemBuilder: (context, index) {
+                final appointment = upcoming[index];
+                final selected = appointment.id == _selectedAppointmentId ||
+                    (_selectedAppointmentId == null && index == 0);
+                final arrivalAt = appointmentArrivalDateTime(appointment)!;
+                return SizedBox(
+                  width: 184,
+                  child: Material(
+                    color: selected ? AppColors.primaryTint : AppColors.surface,
+                    borderRadius: BorderRadius.circular(12),
+                    child: InkWell(
+                      key: Key('appointment-option-${appointment.id}'),
+                      borderRadius: BorderRadius.circular(12),
+                      onTap: () => setState(
+                        () => _selectedAppointmentId = appointment.id,
+                      ),
+                      child: Container(
+                        padding: const EdgeInsets.symmetric(
+                          horizontal: 12,
+                          vertical: 9,
+                        ),
+                        decoration: BoxDecoration(
+                          borderRadius: BorderRadius.circular(12),
+                          border: Border.all(
+                            color:
+                                selected ? AppColors.primary : AppColors.line,
+                          ),
+                        ),
+                        child: Column(
+                          crossAxisAlignment: CrossAxisAlignment.start,
+                          children: [
+                            Text(
+                              appointment.title,
+                              maxLines: 1,
+                              overflow: TextOverflow.ellipsis,
+                              style: const TextStyle(
+                                fontWeight: FontWeight.w700,
+                                fontSize: 13,
+                              ),
+                            ),
+                            const Spacer(),
+                            Text(
+                              '${arrivalAt.month}/${arrivalAt.day} '
+                              '${_twoDigits(arrivalAt.hour)}:'
+                              '${_twoDigits(arrivalAt.minute)}',
+                              style: const TextStyle(
+                                fontSize: 12,
+                                color: AppColors.subText,
+                              ),
+                            ),
+                          ],
+                        ),
+                      ),
+                    ),
+                  ),
+                );
+              },
+            ),
+          ),
+      ],
+    );
+  }
+
+  Widget _noUpcomingAppointments() => Container(
+        key: const Key('no-upcoming-appointments'),
+        margin: const EdgeInsets.only(top: 12),
+        padding: const EdgeInsets.all(16),
+        decoration: cardBox(),
+        child: const Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Text(
+              '예정된 약속이 없어요',
+              style: TextStyle(fontWeight: FontWeight.w700),
+            ),
+            SizedBox(height: 4),
+            Text(
+              '날짜와 도착 시각이 있는 미래 약속을 추가하면 출발 시각을 계산할 수 있어요.',
+              style: TextStyle(fontSize: 13, color: AppColors.subText),
+            ),
+          ],
+        ),
+      );
+
   Widget _appointmentCard(Appointment a) {
-    // P02 "저녁 약속"처럼 사용자 언어 · P06 기억 대신 화면에서 확인
     return Container(
+      key: const Key('selected-appointment-details'),
       padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 14),
       decoration: cardBox(),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
-          const Text('다음 약속',
+          const Text('선택한 약속',
               style: TextStyle(fontSize: 12, color: AppColors.subText)),
           const SizedBox(height: 2),
           Text(a.title, style: Theme.of(context).textTheme.titleMedium),
           const SizedBox(height: 2),
-          Text('${a.arrivalLabel} 도착 · ${a.place}',
-              style: const TextStyle(fontSize: 13, color: AppColors.subText)),
+          Text(
+            '${a.arrivalLabel} 도착',
+            style: const TextStyle(fontSize: 13, color: AppColors.subText),
+          ),
+          Text(
+            a.place,
+            style: const TextStyle(fontSize: 13, color: AppColors.subText),
+          ),
         ],
       ),
     );
@@ -129,19 +280,23 @@ class _AppointmentTabState extends State<AppointmentTab>
 
     return Container(
       key: const Key('departure-calculation-card'),
-      padding: const EdgeInsets.all(16),
+      padding: const EdgeInsets.all(12),
       decoration: BoxDecoration(
         color: AppColors.night,
-        borderRadius: BorderRadius.circular(16),
+        borderRadius: BorderRadius.circular(14),
       ),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
           const Text(
             '권장 출발 시각',
-            style: TextStyle(color: Colors.white, fontWeight: FontWeight.w700),
+            style: TextStyle(
+              color: Colors.white,
+              fontWeight: FontWeight.w700,
+              fontSize: 13,
+            ),
           ),
-          const SizedBox(height: 10),
+          const SizedBox(height: 6),
           if (vm.appointmentLocalSettingsLoading)
             const LinearProgressIndicator()
           else if (vm.appointmentLocalSettingsError != null) ...[
@@ -161,16 +316,16 @@ class _AppointmentTabState extends State<AppointmentTab>
               key: Key('departure-information-required'),
               style: TextStyle(
                 color: Colors.white,
-                fontSize: 20,
+                fontSize: 16,
                 fontWeight: FontWeight.w700,
               ),
             ),
-            const SizedBox(height: 4),
+            const SizedBox(height: 2),
             Text(
               arrivalAt == null
                   ? '약속 날짜와 도착 시각, 예상 이동 시간을 확인해 주세요.'
                   : '예상 이동 시간을 입력하면 계산할 수 있어요.',
-              style: const TextStyle(color: Colors.white70),
+              style: const TextStyle(color: Colors.white70, fontSize: 12),
             ),
           ] else ...[
             if (settings.originLabel.isNotEmpty)
@@ -183,27 +338,27 @@ class _AppointmentTabState extends State<AppointmentTab>
               key: const Key('recommended-departure-time'),
               style: const TextStyle(
                 color: Colors.white,
-                fontSize: 24,
+                fontSize: 20,
                 fontWeight: FontWeight.w700,
               ),
             ),
             Text(
               _countdownLabel(recommendedDeparture.difference(_now)),
               key: const Key('departure-countdown'),
-              style: const TextStyle(color: Colors.white),
+              style: const TextStyle(color: Colors.white, fontSize: 13),
             ),
-            const SizedBox(height: 4),
+            const SizedBox(height: 2),
             Text(
               '이동 ${settings.expectedTravelMinutes}분 + 안전 여유 ${settings.safetyBufferMinutes}분',
               style: const TextStyle(color: Colors.white70, fontSize: 12),
             ),
           ],
-          const SizedBox(height: 10),
+          const SizedBox(height: 6),
           const Text(
-            '집 주소로 이동 시간을 계산하지 않습니다. 예상 이동 시간은 직접 입력해 주세요.',
-            style: TextStyle(color: Colors.white70, fontSize: 12),
+            '주소로 이동 시간을 계산하지 않아요.',
+            style: TextStyle(color: Colors.white70, fontSize: 11),
           ),
-          const SizedBox(height: 8),
+          const SizedBox(height: 4),
           Wrap(
             spacing: 8,
             runSpacing: 4,
@@ -213,6 +368,10 @@ class _AppointmentTabState extends State<AppointmentTab>
                         vm.appointmentLocalSettingsSaving
                     ? null
                     : () => _editDepartureSettings(),
+                style: OutlinedButton.styleFrom(
+                  visualDensity: VisualDensity.compact,
+                  padding: const EdgeInsets.symmetric(horizontal: 10),
+                ),
                 child: Text(
                   settings.expectedTravelMinutes == null
                       ? '출발 정보 입력'
@@ -221,12 +380,20 @@ class _AppointmentTabState extends State<AppointmentTab>
               ),
               if (vm.savedHome != null)
                 TextButton(
+                  style: TextButton.styleFrom(
+                    visualDensity: VisualDensity.compact,
+                    padding: const EdgeInsets.symmetric(horizontal: 8),
+                  ),
                   onPressed: vm.appointmentLocalSettingsSaving
                       ? null
                       : () => _selectSavedHome(vm),
                   child: const Text('내 집 사용'),
                 ),
               TextButton(
+                style: TextButton.styleFrom(
+                  visualDensity: VisualDensity.compact,
+                  padding: const EdgeInsets.symmetric(horizontal: 8),
+                ),
                 onPressed: vm.appointmentLocalSettingsSaving
                     ? null
                     : () => _editSavedHome(),
@@ -356,30 +523,5 @@ class _AppointmentTabState extends State<AppointmentTab>
     );
   }
 
-  Widget _demoRoutesCard(Appointment appointment) => Container(
-        padding: const EdgeInsets.all(14),
-        decoration: cardBox(),
-        child: Column(
-          crossAxisAlignment: CrossAxisAlignment.start,
-          children: [
-            const Text(
-              '데모 경로',
-              style: TextStyle(fontWeight: FontWeight.w700),
-            ),
-            const SizedBox(height: 4),
-            const Text(
-              '예시 자료이며 출발 시각 계산에 사용되지 않습니다.',
-              style: TextStyle(fontSize: 12, color: AppColors.subText),
-            ),
-            if (widget.onOpenDemoRoutes != null)
-              Align(
-                alignment: Alignment.centerRight,
-                child: TextButton(
-                  onPressed: () => widget.onOpenDemoRoutes!(appointment),
-                  child: const Text('데모 경로 보기'),
-                ),
-              ),
-          ],
-        ),
-      );
+  String _twoDigits(int value) => value.toString().padLeft(2, '0');
 }
