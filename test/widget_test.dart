@@ -259,16 +259,67 @@ void main() {
     await _pumpDetail(tester);
 
     final expectedDeparture = arrivalAt.subtract(const Duration(minutes: 35));
-    final expectedText = '${expectedDeparture.year.toString().padLeft(4, '0')}-'
-        '${expectedDeparture.month.toString().padLeft(2, '0')}-'
-        '${expectedDeparture.day.toString().padLeft(2, '0')} '
-        '${expectedDeparture.hour.toString().padLeft(2, '0')}:'
+    final expectedTime = '${expectedDeparture.hour.toString().padLeft(2, '0')}:'
         '${expectedDeparture.minute.toString().padLeft(2, '0')}';
-    expect(find.text(expectedText), findsOneWidget);
-    expect(find.text('출발 표시명: 학교 · 역 간 이동 시간은 추정하지 않습니다.'), findsOneWidget);
+    final expectedDate = '${expectedDeparture.year.toString().padLeft(4, '0')}-'
+        '${expectedDeparture.month.toString().padLeft(2, '0')}-'
+        '${expectedDeparture.day.toString().padLeft(2, '0')}';
+    expect(find.text(expectedTime), findsOneWidget);
+    expect(find.text(expectedDate), findsOneWidget);
+    expect(find.text('출발지 표시명: 학교'), findsOneWidget);
+    expect(
+      find.text('이동 시간은 직접 입력한 값이며 역에서 자동 계산하지 않습니다.'),
+      findsOneWidget,
+    );
+    expect(find.text('이동 30분 + 안전 여유 5분'), findsOneWidget);
     expect(find.byKey(const Key('departure-countdown')), findsOneWidget);
     expect(find.text('18:12'), findsNothing);
     expect(find.textContaining('44분'), findsNothing);
+  });
+
+  testWidgets('appointment detail keeps the past-departure message',
+      (WidgetTester tester) async {
+    tester.view.physicalSize = const Size(400, 800);
+    tester.view.devicePixelRatio = 1.0;
+    addTearDown(tester.view.reset);
+
+    final arrivalAt = DateTime.now().add(const Duration(minutes: 10));
+    final appointment = Appointment(
+      id: 'past-departure',
+      title: '출발 시각이 지난 약속',
+      arriveDate: '${arrivalAt.year.toString().padLeft(4, '0')}-'
+          '${arrivalAt.month.toString().padLeft(2, '0')}-'
+          '${arrivalAt.day.toString().padLeft(2, '0')}',
+      arriveAt: '${arrivalAt.hour.toString().padLeft(2, '0')}:'
+          '${arrivalAt.minute.toString().padLeft(2, '0')}',
+      place: '약속 장소',
+      leaveInMin: 0,
+      leaveAt: '',
+      etaAt: '',
+      slackMin: 0,
+      progress: 0,
+      recommended: const RouteSummary(durationMin: 0, transfers: 0, walkMin: 0),
+      prep: const [],
+    );
+    final settingsStore = SharedPreferencesAppointmentSettingsStore();
+    await settingsStore.saveDepartureSettings(
+      const AppointmentDepartureSettings(
+        expectedTravelMinutes: 30,
+        safetyBufferMinutes: 5,
+      ),
+    );
+    final vm = ScheduleViewModel(
+      repository: FakeScheduleRepository(appointments: [appointment]),
+      appointmentLocalSettingsStore: settingsStore,
+    );
+    addTearDown(vm.dispose);
+
+    await tester.pumpWidget(NeujiMapApp(viewModel: vm));
+    await tester.pumpAndSettle();
+    await tester.tap(find.byKey(const Key('appointment-row-past-departure')));
+    await _pumpDetail(tester);
+
+    expect(find.text('권장 출발 시각이 지났어요.'), findsOneWidget);
   });
 
   testWidgets('appointment list sorts by arrival and opens the selected detail',
@@ -376,11 +427,16 @@ void main() {
         laterArrival.subtract(const Duration(minutes: 35));
     expect(
       find.text(
-        '${recommendedDeparture.year.toString().padLeft(4, '0')}-'
-        '${recommendedDeparture.month.toString().padLeft(2, '0')}-'
-        '${recommendedDeparture.day.toString().padLeft(2, '0')} '
         '${recommendedDeparture.hour.toString().padLeft(2, '0')}:'
         '${recommendedDeparture.minute.toString().padLeft(2, '0')}',
+      ),
+      findsOneWidget,
+    );
+    expect(
+      find.text(
+        '${recommendedDeparture.year.toString().padLeft(4, '0')}-'
+        '${recommendedDeparture.month.toString().padLeft(2, '0')}-'
+        '${recommendedDeparture.day.toString().padLeft(2, '0')}',
       ),
       findsOneWidget,
     );
@@ -446,6 +502,29 @@ void main() {
       isEmpty,
     );
 
+    await tester.enterText(departureField, '');
+    await _pumpDetail(tester);
+    final homeRecommendation =
+        find.byKey(const Key('home-recommended-station-option'));
+    final anotherStation =
+        find.byKey(const Key('appointment-station-option-도착역'));
+    expect(homeRecommendation, findsOneWidget);
+    expect(find.text('내 집 추천'), findsOneWidget);
+    final recommendationInk = tester.widget<Ink>(
+      find.descendant(
+        of: homeRecommendation,
+        matching: find.byType(Ink),
+      ),
+    );
+    expect(
+      (recommendationInk.decoration! as BoxDecoration).color,
+      const Color(0xFFFFF8E1),
+    );
+    expect(
+      tester.getTopLeft(homeRecommendation).dy,
+      lessThan(tester.getTopLeft(anotherStation).dy),
+    );
+
     await tester.enterText(departureField, '도착');
     await _pumpDetail(tester);
     await tester.tap(
@@ -501,7 +580,13 @@ void main() {
       prep: const [],
     );
     final settingsStore = SharedPreferencesAppointmentSettingsStore();
-    await settingsStore.saveSavedHome(const SavedHomeProfile('외곽 아파트 주소'));
+    await settingsStore.saveSavedHome(
+      const SavedHomeProfile(
+        '외곽 아파트 주소',
+        line2StationName: '지원하지 않는 역',
+        walkingMinutes: 20,
+      ),
+    );
     final vm = ScheduleViewModel(
       repository: FakeScheduleRepository(appointments: [appointment]),
       line2TimetableRepository:
@@ -519,7 +604,82 @@ void main() {
       find.byKey(const Key('appointment-departure-station-field-input')),
     );
     expect(departureField.controller?.text, isEmpty);
+    expect(find.text('내 집 추천'), findsNothing);
     expect(find.text('출발 정보 입력 필요'), findsOneWidget);
+  });
+
+  testWidgets(
+      'appointment list home card registers a home and opens its editor',
+      (WidgetTester tester) async {
+    tester.view.physicalSize = const Size(400, 800);
+    tester.view.devicePixelRatio = 1.0;
+    addTearDown(tester.view.reset);
+
+    final settingsStore = SharedPreferencesAppointmentSettingsStore();
+    final vm = ScheduleViewModel(
+      repository: FakeScheduleRepository(),
+      line2TimetableRepository:
+          FakeLine2TimetableRepository(_line2TestRecords()),
+      appointmentLocalSettingsStore: settingsStore,
+    );
+    addTearDown(vm.dispose);
+
+    await tester.pumpWidget(NeujiMapApp(viewModel: vm));
+    await tester.pumpAndSettle();
+    expect(find.byKey(const Key('saved-home-register-button')), findsOneWidget);
+    await tester.tap(find.byKey(const Key('saved-home-register-button')));
+    await tester.pumpAndSettle();
+
+    await tester.enterText(
+      find.byKey(const Key('saved-home-name-field')),
+      '우리 아파트',
+    );
+    await tester.tap(find.text('저장'));
+    await tester.pumpAndSettle();
+
+    expect(vm.savedHome?.label, '우리 아파트');
+    expect(find.text('우리 아파트'), findsOneWidget);
+    await tester.tap(find.byKey(const Key('saved-home-edit-button')));
+    await tester.pumpAndSettle();
+    expect(find.text('내 집 수정'), findsOneWidget);
+    expect(
+      tester
+          .widget<TextFormField>(
+            find.byKey(const Key('saved-home-name-field')),
+          )
+          .controller
+          ?.text,
+      '우리 아파트',
+    );
+  });
+
+  testWidgets('appointment list home card shows the saved station and walking',
+      (WidgetTester tester) async {
+    tester.view.physicalSize = const Size(400, 800);
+    tester.view.devicePixelRatio = 1.0;
+    addTearDown(tester.view.reset);
+
+    final settingsStore = SharedPreferencesAppointmentSettingsStore();
+    await settingsStore.saveSavedHome(
+      const SavedHomeProfile(
+        '우리 집',
+        line2StationName: '출발역',
+        walkingMinutes: 12,
+      ),
+    );
+    final vm = ScheduleViewModel(
+      repository: FakeScheduleRepository(),
+      appointmentLocalSettingsStore: settingsStore,
+    );
+    addTearDown(vm.dispose);
+
+    await tester.pumpWidget(NeujiMapApp(viewModel: vm));
+    await tester.pumpAndSettle();
+
+    expect(find.byKey(const Key('saved-home-card')), findsOneWidget);
+    expect(find.text('우리 집'), findsOneWidget);
+    expect(find.text('출발역 · 도보 12분'), findsOneWidget);
+    expect(find.byKey(const Key('saved-home-edit-button')), findsOneWidget);
   });
 
   testWidgets('appointment form validates required fields', (tester) async {

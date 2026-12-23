@@ -31,6 +31,7 @@ class _AppointmentDetailScreenState extends State<AppointmentDetailScreen> {
   Timer? _countdownTimer;
   String? _departureStation;
   String? _destinationStation;
+  String? _recommendedDepartureStation;
   List<String> _stations = const [];
   bool _loadingStations = true;
   bool _savingStations = false;
@@ -73,13 +74,16 @@ class _AppointmentDetailScreenState extends State<AppointmentDetailScreen> {
       if (!mounted) return;
 
       final savedStation = vm.savedHome?.line2StationName;
-      final departureStation = _appointment.departureStation ??
-          (savedStation != null && stations.contains(savedStation)
+      final recommendedStation =
+          savedStation != null && stations.contains(savedStation)
               ? savedStation
-              : null);
+              : null;
+      final departureStation = _appointment.departureStation ??
+          recommendedStation;
       setState(() {
         _stations = stations;
         _loadingStations = false;
+        _recommendedDepartureStation = recommendedStation;
         _departureStation = departureStation;
         _destinationStation = _appointment.destinationStation;
         _stationsDirty =
@@ -311,6 +315,7 @@ class _AppointmentDetailScreenState extends State<AppointmentDetailScreen> {
                   key: 'appointment-departure-station-field',
                   label: '출발역 (선택)',
                   selectedStation: _departureStation,
+                  recommendedStation: _recommendedDepartureStation,
                   onChanged: (station) => _onStationChanged(
                     departure: true,
                     station: station,
@@ -321,6 +326,7 @@ class _AppointmentDetailScreenState extends State<AppointmentDetailScreen> {
                   key: 'appointment-destination-station-field',
                   label: '도착역 (선택)',
                   selectedStation: _destinationStation,
+                  recommendedStation: null,
                   onChanged: (station) => _onStationChanged(
                     departure: false,
                     station: station,
@@ -370,6 +376,7 @@ class _AppointmentDetailScreenState extends State<AppointmentDetailScreen> {
     required String key,
     required String label,
     required String? selectedStation,
+    required String? recommendedStation,
     required ValueChanged<String?> onChanged,
   }) =>
       Autocomplete<String>(
@@ -377,10 +384,79 @@ class _AppointmentDetailScreenState extends State<AppointmentDetailScreen> {
         initialValue: TextEditingValue(text: selectedStation ?? ''),
         optionsBuilder: (value) {
           final query = value.text.trim();
-          if (query.isEmpty) return _stations;
-          return _stations.where((station) => station.contains(query));
+          final options = _stations
+              .where((station) => query.isEmpty || station.contains(query))
+              .toList();
+          if (recommendedStation != null &&
+              options.remove(recommendedStation)) {
+            options.insert(0, recommendedStation);
+          }
+          return options;
         },
         onSelected: onChanged,
+        optionsViewBuilder: (context, onSelected, options) {
+          final stations = options.toList();
+          return Align(
+            alignment: Alignment.topLeft,
+            child: Material(
+              color: Colors.white,
+              elevation: 4,
+              child: ConstrainedBox(
+                constraints: const BoxConstraints(maxHeight: 220),
+                child: ListView.builder(
+                  padding: EdgeInsets.zero,
+                  itemCount: stations.length,
+                  itemBuilder: (context, index) {
+                    final station = stations[index];
+                    final isHomeRecommendation =
+                        recommendedStation == station;
+                    return InkWell(
+                      key: Key(
+                        isHomeRecommendation
+                            ? 'home-recommended-station-option'
+                            : 'appointment-station-option-$station',
+                      ),
+                      onTap: () => onSelected(station),
+                      child: Ink(
+                        decoration: BoxDecoration(
+                          color: isHomeRecommendation
+                              ? const Color(0xFFFFF8E1)
+                              : Colors.white,
+                        ),
+                        child: Padding(
+                          padding: const EdgeInsets.symmetric(
+                            horizontal: 16,
+                            vertical: 12,
+                          ),
+                          child: Row(
+                            children: [
+                              Expanded(
+                                child: Text(
+                                  station,
+                                  maxLines: 1,
+                                  overflow: TextOverflow.ellipsis,
+                                ),
+                              ),
+                              if (isHomeRecommendation)
+                                const Text(
+                                  '내 집 추천',
+                                  style: TextStyle(
+                                    color: Color(0xFF8A6D00),
+                                    fontSize: 11,
+                                    fontWeight: FontWeight.w700,
+                                  ),
+                                ),
+                            ],
+                          ),
+                        ),
+                      ),
+                    );
+                  },
+                ),
+              ),
+            ),
+          );
+        },
         fieldViewBuilder: (context, controller, focusNode, onFieldSubmitted) {
           return TextFormField(
             key: ValueKey('$key-input'),
@@ -427,6 +503,9 @@ class _AppointmentDetailScreenState extends State<AppointmentDetailScreen> {
     required DateTime? recommendedDeparture,
   }) {
     final settings = vm.appointmentDepartureSettings;
+    final travelTimeLabel = settings.expectedTravelMinutes == null
+        ? '이동 시간 미입력'
+        : '이동 ${settings.expectedTravelMinutes}분';
     return Container(
       key: const Key('appointment-departure-card'),
       padding: const EdgeInsets.all(14),
@@ -478,50 +557,67 @@ class _AppointmentDetailScreenState extends State<AppointmentDetailScreen> {
             ),
           ] else ...[
             Text(
-              _formatDateTime(recommendedDeparture),
+              _formatTime(recommendedDeparture),
               key: const Key('recommended-departure-time'),
               style: const TextStyle(
                 color: Colors.white,
-                fontSize: 26,
+                fontSize: 32,
                 fontWeight: FontWeight.w800,
               ),
             ),
+            Text(
+              _formatDate(recommendedDeparture),
+              key: const Key('recommended-departure-date'),
+              style: const TextStyle(color: Colors.white70, fontSize: 13),
+            ),
+            const SizedBox(height: 2),
             Text(
               _countdownLabel(recommendedDeparture.difference(_now)),
               key: const Key('departure-countdown'),
               style: const TextStyle(color: Colors.white),
             ),
+          ],
+          if (!vm.appointmentLocalSettingsLoading &&
+              vm.appointmentLocalSettingsError == null) ...[
+            const SizedBox(height: 8),
+            Row(
+              children: [
+                Expanded(
+                  child: Text(
+                    '$travelTimeLabel + 안전 여유 ${settings.safetyBufferMinutes}분',
+                    key: const Key('departure-time-input-summary'),
+                    style:
+                        const TextStyle(color: Colors.white70, fontSize: 12),
+                  ),
+                ),
+                TextButton.icon(
+                  key: const Key('edit-appointment-departure-settings'),
+                  onPressed: vm.appointmentLocalSettingsSaving
+                      ? null
+                      : _editDepartureSettings,
+                  style: TextButton.styleFrom(
+                    foregroundColor: Colors.white,
+                    padding: const EdgeInsets.symmetric(horizontal: 8),
+                  ),
+                  icon: const Icon(Icons.edit_outlined, size: 16),
+                  label: Text(
+                    settings.expectedTravelMinutes == null ? '입력' : '수정',
+                  ),
+                ),
+              ],
+            ),
+          ],
+          if (settings.originLabel.isNotEmpty) ...[
             const SizedBox(height: 4),
             Text(
-              '이동 ${settings.expectedTravelMinutes}분 + '
-              '안전 여유 ${settings.safetyBufferMinutes}분',
+              '출발지 표시명: ${settings.originLabel}',
               style: const TextStyle(color: Colors.white70, fontSize: 12),
             ),
           ],
-          const SizedBox(height: 8),
-          Text(
-            settings.originLabel.isEmpty
-                ? '역 간 이동 시간은 추정하지 않습니다. 예상 이동 시간은 직접 입력해 주세요.'
-                : '출발 표시명: ${settings.originLabel} · '
-                    '역 간 이동 시간은 추정하지 않습니다.',
-            style: const TextStyle(color: Colors.white70, fontSize: 12),
-          ),
-          const SizedBox(height: 8),
-          OutlinedButton(
-            key: const Key('edit-appointment-departure-settings'),
-            onPressed: vm.appointmentLocalSettingsLoading ||
-                    vm.appointmentLocalSettingsSaving
-                ? null
-                : _editDepartureSettings,
-            style: OutlinedButton.styleFrom(
-              foregroundColor: Colors.white,
-              side: const BorderSide(color: Colors.white70),
-            ),
-            child: Text(
-              settings.expectedTravelMinutes == null
-                  ? '이동 시간·안전 여유 입력'
-                  : '이동 시간·안전 여유 수정',
-            ),
+          const SizedBox(height: 4),
+          const Text(
+            '이동 시간은 직접 입력한 값이며 역에서 자동 계산하지 않습니다.',
+            style: TextStyle(color: Colors.white70, fontSize: 12),
           ),
         ],
       ),
@@ -606,6 +702,15 @@ class _AppointmentDetailScreenState extends State<AppointmentDetailScreen> {
       '${value.day.toString().padLeft(2, '0')} '
       '${value.hour.toString().padLeft(2, '0')}:'
       '${value.minute.toString().padLeft(2, '0')}';
+
+  String _formatTime(DateTime value) =>
+      '${value.hour.toString().padLeft(2, '0')}:'
+      '${value.minute.toString().padLeft(2, '0')}';
+
+  String _formatDate(DateTime value) =>
+      '${value.year.toString().padLeft(4, '0')}-'
+      '${value.month.toString().padLeft(2, '0')}-'
+      '${value.day.toString().padLeft(2, '0')}';
 
   String _countdownLabel(Duration remaining) {
     if (remaining <= Duration.zero) return '권장 출발 시각이 지났어요.';
