@@ -837,7 +837,7 @@ class _AppointmentDetailScreenState extends State<AppointmentDetailScreen> {
               ),
             const Divider(color: Colors.white24, height: 20),
             const Text(
-              '수동 계산 (시간표 계산 불가 시 대안)',
+              '수동 계산',
               key: Key('manual-departure-fallback'),
               style: TextStyle(
                 color: Colors.white,
@@ -894,15 +894,17 @@ class _AppointmentDetailScreenState extends State<AppointmentDetailScreen> {
             const SizedBox(height: 8),
             Row(
               children: [
-                Expanded(
-                  child: Text(
-                    recommendation == null
-                        ? '$travelTimeLabel + 안전 여유 ${settings.safetyBufferMinutes}분'
-                        : '수동 대안: $travelTimeLabel · 안전 여유 ${settings.safetyBufferMinutes}분',
-                    key: const Key('departure-time-input-summary'),
-                    style: const TextStyle(color: Colors.white70, fontSize: 12),
-                  ),
-                ),
+                if (recommendation == null)
+                  Expanded(
+                    child: Text(
+                      '$travelTimeLabel + 안전 여유 ${settings.safetyBufferMinutes}분',
+                      key: const Key('departure-time-input-summary'),
+                      style:
+                          const TextStyle(color: Colors.white70, fontSize: 12),
+                    ),
+                  )
+                else
+                  const Spacer(),
                 TextButton.icon(
                   key: const Key('edit-appointment-departure-settings'),
                   onPressed: vm.appointmentLocalSettingsSaving

@@ -273,6 +273,7 @@ void main() {
     expect(find.byKey(const Key('timetable-departure-unavailable')),
         findsOneWidget);
     expect(find.byKey(const Key('manual-departure-fallback')), findsOneWidget);
+    expect(find.text('수동 계산'), findsOneWidget);
     expect(
       find.byKey(const Key('timetable-recommended-leave-time')),
       findsNothing,
@@ -377,7 +378,11 @@ void main() {
       findsOneWidget,
     );
     expect(find.byKey(const Key('manual-departure-fallback')), findsNothing);
-    expect(find.text('10:25'), findsNothing);
+    expect(find.byKey(const Key('departure-time-input-summary')), findsNothing);
+    expect(
+      find.byKey(const Key('edit-appointment-departure-settings')),
+      findsOneWidget,
+    );
     expect(repository.storedAppointments.single.leaveAt, '17:00');
     expect(repository.patchCalls, 0);
 
