@@ -6,6 +6,7 @@ import 'package:shared_preferences/shared_preferences.dart';
 import 'package:neujimap_v2/screens/home_screen.dart';
 import 'package:neujimap_v2/screens/appointment_detail_screen.dart';
 import 'package:neujimap_v2/screens/appointment_tab.dart';
+import 'package:neujimap_v2/screens/last_train_tab.dart';
 import 'package:neujimap_v2/data/appointment_departure_calculator.dart';
 import 'package:neujimap_v2/data/appointment_local_settings.dart';
 import 'package:neujimap_v2/data/line2_timetable_parser.dart';
@@ -157,8 +158,16 @@ class FakeDepartureAlarmService implements DepartureAlarmService {
   String? destinationStation;
   Object? scheduleError;
   Object? cancelError;
+  Object? testNotificationError;
+  Object? appointmentAlarmScheduleError;
+  Object? appointmentAlarmCancelError;
+  Object? appointmentAlarmStatusError;
+  final Map<String, DateTime> appointmentAlarms = {};
   int scheduleCalls = 0;
   int cancelCalls = 0;
+  int testNotificationCalls = 0;
+  final List<String> appointmentAlarmScheduleIds = [];
+  final List<String> appointmentAlarmCancelIds = [];
 
   @override
   Future<void> scheduleDeparture({
@@ -179,11 +188,66 @@ class FakeDepartureAlarmService implements DepartureAlarmService {
     if (cancelError != null) throw cancelError!;
     scheduledLeaveAt = null;
   }
+
+  @override
+  Future<void> scheduleTestNotification() async {
+    testNotificationCalls++;
+    if (testNotificationError != null) throw testNotificationError!;
+  }
+
+  @override
+  Future<void> scheduleAppointmentDeparture({
+    required String appointmentId,
+    required String appointmentTitle,
+    required DateTime recommendedLeaveAt,
+  }) async {
+    appointmentAlarmScheduleIds.add(appointmentId);
+    if (appointmentAlarmScheduleError != null) {
+      throw appointmentAlarmScheduleError!;
+    }
+    appointmentAlarms[appointmentId] = recommendedLeaveAt;
+  }
+
+  @override
+  Future<void> cancelAppointmentDeparture({
+    required String appointmentId,
+  }) async {
+    appointmentAlarmCancelIds.add(appointmentId);
+    if (appointmentAlarmCancelError != null) {
+      throw appointmentAlarmCancelError!;
+    }
+    appointmentAlarms.remove(appointmentId);
+  }
+
+  @override
+  Future<bool> hasAppointmentDeparture({
+    required String appointmentId,
+  }) async {
+    if (appointmentAlarmStatusError != null) {
+      throw appointmentAlarmStatusError!;
+    }
+    return appointmentAlarms.containsKey(appointmentId);
+  }
 }
 
 void main() {
   TestWidgetsFlutterBinding.ensureInitialized();
   setUp(() => SharedPreferences.setMockInitialValues({}));
+
+  test('appointment alarm notification IDs are stable and appointment-specific',
+      () {
+    final first = appointmentAlarmNotificationId('appointment-alpha');
+    final second = appointmentAlarmNotificationId('appointment-beta');
+
+    expect(appointmentAlarmNotificationId('appointment-alpha'), first);
+    expect(first, isNot(second));
+    expect(first, isNot(2202));
+    expect(first, isNot(2203));
+    expect(
+      appointmentAlarmNotificationId('123'),
+      isNot(appointmentAlarmNotificationId('124')),
+    );
+  });
 
   testWidgets('NeujiMapApp renders shared Provider appointment and Line 2 form',
       (WidgetTester tester) async {
@@ -346,10 +410,12 @@ void main() {
       ),
     ];
     final repository = FakeScheduleRepository(appointments: [appointment]);
+    final alarmService = FakeDepartureAlarmService();
     final viewModel = ScheduleViewModel(
       repository: repository,
       line2TimetableRepository: FakeLine2TimetableRepository(timetable),
       appointmentLocalSettingsStore: settingsStore,
+      departureAlarmService: alarmService,
     );
     addTearDown(viewModel.dispose);
 
@@ -385,6 +451,36 @@ void main() {
     );
     expect(repository.storedAppointments.single.leaveAt, '17:00');
     expect(repository.patchCalls, 0);
+
+    final appointmentAlarm =
+        find.byKey(const Key('appointment-departure-alarm'));
+    await tester.ensureVisible(appointmentAlarm);
+    expect(tester.widget<CheckboxListTile>(appointmentAlarm).value, isFalse);
+    await tester.tap(appointmentAlarm);
+    await tester.pumpAndSettle();
+    expect(alarmService.appointmentAlarmScheduleIds, ['timetable-appointment']);
+    final scheduledAppointmentDeparture =
+        alarmService.appointmentAlarms['timetable-appointment']!;
+    expect(scheduledAppointmentDeparture.hour, 10);
+    expect(scheduledAppointmentDeparture.minute, 8);
+    expect(tester.widget<CheckboxListTile>(appointmentAlarm).value, isTrue);
+    expect(alarmService.scheduleCalls, 0);
+
+    await tester.tap(appointmentAlarm);
+    await tester.pumpAndSettle();
+    expect(
+      alarmService.appointmentAlarmCancelIds,
+      ['timetable-appointment'],
+    );
+    expect(tester.widget<CheckboxListTile>(appointmentAlarm).value, isFalse);
+    expect(alarmService.cancelCalls, 0);
+
+    alarmService.appointmentAlarmScheduleError =
+        const DepartureAlarmException('알림 권한이 거부되었습니다.');
+    await tester.tap(appointmentAlarm);
+    await tester.pumpAndSettle();
+    expect(tester.widget<CheckboxListTile>(appointmentAlarm).value, isFalse);
+    expect(find.text('알림 권한이 거부되었습니다.'), findsOneWidget);
 
     await tester.tap(
       find.byKey(const Key('edit-destination-walking-minutes')),
@@ -438,11 +534,13 @@ void main() {
         safetyBufferMinutes: 5,
       ),
     );
+    final alarmService = FakeDepartureAlarmService();
     final vm = ScheduleViewModel(
       repository: FakeScheduleRepository(appointments: [appointment]),
       line2TimetableRepository:
           FakeLine2TimetableRepository(_line2TestRecords()),
       appointmentLocalSettingsStore: settingsStore,
+      departureAlarmService: alarmService,
     );
     addTearDown(vm.dispose);
 
@@ -452,6 +550,14 @@ void main() {
     await _pumpDetail(tester);
 
     expect(find.text('권장 출발 시각이 지났어요.'), findsOneWidget);
+    final alarmCheckbox = tester.widget<CheckboxListTile>(find.byKey(
+      const Key('appointment-departure-alarm'),
+    ));
+    expect(alarmCheckbox.onChanged, isNull);
+    expect(
+      find.text('권장 출발 시각이 지나 알람을 설정할 수 없어요.'),
+      findsOneWidget,
+    );
   });
 
   testWidgets('appointment list sorts by arrival and opens the selected detail',
@@ -721,11 +827,13 @@ void main() {
         walkingMinutes: 20,
       ),
     );
+    final alarmService = FakeDepartureAlarmService();
     final vm = ScheduleViewModel(
       repository: FakeScheduleRepository(appointments: [appointment]),
       line2TimetableRepository:
           FakeLine2TimetableRepository(_line2TestRecords()),
       appointmentLocalSettingsStore: settingsStore,
+      departureAlarmService: alarmService,
     );
     addTearDown(vm.dispose);
 
@@ -740,6 +848,14 @@ void main() {
     expect(departureField.controller?.text, isEmpty);
     expect(find.text('내 집 추천'), findsNothing);
     expect(find.text('출발 정보 입력 필요'), findsOneWidget);
+    final alarmCheckbox = tester.widget<CheckboxListTile>(find.byKey(
+      const Key('appointment-departure-alarm'),
+    ));
+    expect(alarmCheckbox.onChanged, isNull);
+    expect(
+      find.text('권장 출발 시각을 계산할 수 없어 알람을 설정할 수 없어요.'),
+      findsOneWidget,
+    );
   });
 
   testWidgets(
@@ -987,10 +1103,9 @@ void main() {
     expect(find.textContaining('일정을 저장했어요'), findsOneWidget);
   });
 
-  testWidgets(
-      'dark-pattern comparison dialog preserves refusal behavior without alarms',
+  testWidgets('dark-pattern demo exit cancels a pending repeat without alarms',
       (WidgetTester tester) async {
-    tester.view.physicalSize = const Size(400, 900);
+    tester.view.physicalSize = const Size(320, 720);
     tester.view.devicePixelRatio = 1.0;
     addTearDown(tester.view.reset);
 
@@ -1002,47 +1117,19 @@ void main() {
           FakeLine2TimetableRepository(_line2TestRecords()),
     );
     addTearDown(vm.dispose);
-    await tester.pumpWidget(
-      NeujiMapApp(viewModel: vm),
-    );
+    await tester.pumpWidget(NeujiMapApp(viewModel: vm));
     await tester.pumpAndSettle();
     await _calculateLine2Recommendation(tester);
 
-    final openComparison =
-        find.byKey(const Key('open-dark-pattern-comparison'));
-    expect(openComparison, findsOneWidget);
-    await tester.tap(openComparison);
+    await tester.tap(find.byKey(const Key('dark-pattern-button-dark')));
     await tester.pumpAndSettle();
 
-    expect(find.text('교육용 시뮬레이션'), findsNWidgets(2));
-    expect(find.text('다크패턴 예시 (×)'), findsNWidgets(2));
-    expect(find.text('정직한 버전 (○)'), findsOneWidget);
     expect(find.byKey(const Key('dark-pattern-request')), findsOneWidget);
-
-    final dialogScrollable = find
-        .descendant(
-          of: find.byType(AlertDialog),
-          matching: find.byType(Scrollable),
-        )
-        .last;
+    expect(find.text('알람 설정'), findsNWidgets(2));
+    expect(find.text('괜찮아요'), findsOneWidget);
+    expect(find.text('체험 종료'), findsOneWidget);
     final refusalButton = find.byKey(const Key('simulated-refusal-button'));
-    await tester.scrollUntilVisible(
-      refusalButton,
-      100,
-      scrollable: dialogScrollable,
-    );
-    await tester.tap(refusalButton);
-    await tester.pumpAndSettle();
-    expect(find.byKey(const Key('dark-pattern-request')), findsOneWidget);
-
-    final simulatedAlarmButton =
-        find.byKey(const Key('simulated-alarm-button'));
-    await tester.scrollUntilVisible(
-      simulatedAlarmButton,
-      100,
-      scrollable: dialogScrollable,
-    );
-    await tester.tap(simulatedAlarmButton);
+    await tester.tap(find.byKey(const Key('simulated-alarm-button')));
     await tester.pumpAndSettle();
     expect(
       find.text('교육용 시뮬레이션입니다. 실제 알람은 설정되지 않았어요.'),
@@ -1051,43 +1138,100 @@ void main() {
     expect(service.scheduleCalls, 0);
     expect(service.cancelCalls, 0);
     expect(vm.lastTrainAlarmOn, isFalse);
-    await tester.pump(const Duration(seconds: 5));
+    expect(tester.takeException(), isNull);
 
-    final honestVersionButton = find.text('정직한 버전 (○)');
-    await tester.scrollUntilVisible(
-      honestVersionButton,
-      100,
-      scrollable: dialogScrollable,
-    );
-    await tester.tap(honestVersionButton);
+    await tester.tap(refusalButton);
     await tester.pumpAndSettle();
-    await tester.scrollUntilVisible(
-      refusalButton,
-      100,
-      scrollable: dialogScrollable,
+    expect(find.byKey(const Key('dark-pattern-request')), findsNothing);
+    final endExperience = find.text('체험 종료');
+    expect(endExperience, findsOneWidget);
+    await tester.tap(endExperience);
+    await tester.pumpAndSettle();
+    await tester.pump(const Duration(seconds: 2));
+    await tester.pumpAndSettle();
+    expect(find.byKey(const Key('dark-pattern-request')), findsNothing);
+
+    expect(service.scheduleCalls, 0);
+    expect(service.cancelCalls, 0);
+    expect(vm.lastTrainAlarmOn, isFalse);
+    expect(tester.takeException(), isNull);
+  });
+
+  testWidgets('dark-pattern demo stops after three refusals',
+      (WidgetTester tester) async {
+    tester.view.physicalSize = const Size(320, 720);
+    tester.view.devicePixelRatio = 1.0;
+    addTearDown(tester.view.reset);
+
+    final service = FakeDepartureAlarmService();
+    final vm = ScheduleViewModel(
+      repository: FakeScheduleRepository(),
+      departureAlarmService: service,
+      line2TimetableRepository:
+          FakeLine2TimetableRepository(_line2TestRecords()),
     );
+    addTearDown(vm.dispose);
+    await tester.pumpWidget(NeujiMapApp(viewModel: vm));
+    await tester.pumpAndSettle();
+    await _calculateLine2Recommendation(tester);
+
+    final refusalButton = find.byKey(const Key('simulated-refusal-button'));
+    await tester.tap(find.byKey(const Key('dark-pattern-button-dark')));
+    await tester.pumpAndSettle();
+    await tester.tap(refusalButton);
+    await tester.pumpAndSettle();
+    await tester.pump(const Duration(seconds: 2));
+    await tester.pumpAndSettle();
+    expect(find.byKey(const Key('dark-pattern-request')), findsOneWidget);
+
+    await tester.tap(refusalButton);
+    await tester.pumpAndSettle();
+    await tester.pump(const Duration(seconds: 2));
+    await tester.pumpAndSettle();
+    expect(find.byKey(const Key('dark-pattern-request')), findsOneWidget);
+
+    await tester.tap(refusalButton);
+    await tester.pumpAndSettle();
+    expect(find.byKey(const Key('dark-pattern-request')), findsNothing);
+    await tester.pump(const Duration(seconds: 2));
+    await tester.pumpAndSettle();
+    expect(find.byKey(const Key('dark-pattern-request')), findsNothing);
+
+    expect(service.scheduleCalls, 0);
+    expect(service.cancelCalls, 0);
+    expect(vm.lastTrainAlarmOn, isFalse);
+    expect(tester.takeException(), isNull);
+  });
+
+  testWidgets('honest dark-pattern demo remains closed after refusal',
+      (WidgetTester tester) async {
+    tester.view.physicalSize = const Size(320, 720);
+    tester.view.devicePixelRatio = 1.0;
+    addTearDown(tester.view.reset);
+
+    final service = FakeDepartureAlarmService();
+    final vm = ScheduleViewModel(
+      repository: FakeScheduleRepository(),
+      departureAlarmService: service,
+      line2TimetableRepository:
+          FakeLine2TimetableRepository(_line2TestRecords()),
+    );
+    addTearDown(vm.dispose);
+    await tester.pumpWidget(NeujiMapApp(viewModel: vm));
+    await tester.pumpAndSettle();
+    await _calculateLine2Recommendation(tester);
+
+    await tester.tap(find.byKey(const Key('dark-pattern-button-honest')));
+    await tester.pumpAndSettle();
     await tester.tap(find.byKey(const Key('simulated-refusal-button')));
     await tester.pumpAndSettle();
+    await tester.pump(const Duration(seconds: 2));
+    await tester.pumpAndSettle();
     expect(find.byKey(const Key('dark-pattern-request')), findsNothing);
-    expect(
-      find.text('요청을 닫았어요. 이 데모 세션에서는 다시 표시하지 않습니다.'),
-      findsOneWidget,
-    );
-
-    await tester.tap(find.text('닫기'));
-    await tester.pumpAndSettle();
-    await tester.tap(find.text('약속 모드'));
-    await tester.pumpAndSettle();
-    await tester.tap(find.text('막차 모드'));
-    await tester.pumpAndSettle();
-    await tester.ensureVisible(openComparison);
-    await tester.tap(openComparison);
-    await tester.pumpAndSettle();
-    expect(
-      find.text('요청을 닫았어요. 이 데모 세션에서는 다시 표시하지 않습니다.'),
-      findsOneWidget,
-    );
-    expect(find.byKey(const Key('dark-pattern-request')), findsNothing);
+    expect(service.scheduleCalls, 0);
+    expect(service.cancelCalls, 0);
+    expect(vm.lastTrainAlarmOn, isFalse);
+    expect(tester.takeException(), isNull);
   });
 
   testWidgets('wide mode transitions respect reduced-motion settings',
@@ -1112,7 +1256,8 @@ void main() {
     expect(switchers.any((switcher) => switcher.duration == Duration.zero),
         isTrue);
     await _calculateLine2Recommendation(tester, wide: true);
-    expect(find.text('다크패턴 비교 체험'), findsOneWidget);
+    expect(find.text('다크패턴 체험 (×)'), findsOneWidget);
+    expect(find.text('정직한 버전 체험 (○)'), findsOneWidget);
     expect(find.text('교육용 시뮬레이션'), findsNothing);
     expect(find.text('다크패턴 비교'), findsNothing);
   });
@@ -1344,6 +1489,182 @@ void main() {
 
     expect(vm.lastTrainAlarmOn, isFalse);
     expect(find.text('알림 권한이 거부되었습니다.'), findsOneWidget);
+  });
+
+  testWidgets(
+      'debug test notification schedules independently and reports failures',
+      (WidgetTester tester) async {
+    tester.view.physicalSize = const Size(400, 900);
+    tester.view.devicePixelRatio = 1.0;
+    addTearDown(tester.view.reset);
+
+    final service = FakeDepartureAlarmService();
+    final vm = ScheduleViewModel(
+      repository: FakeScheduleRepository(),
+      departureAlarmService: service,
+      line2TimetableRepository:
+          FakeLine2TimetableRepository(_line2TestRecords()),
+    );
+    addTearDown(vm.dispose);
+
+    await tester.pumpWidget(
+      ChangeNotifierProvider<ScheduleViewModel>.value(
+        value: vm,
+        child: MaterialApp(
+          home: Scaffold(
+            body: LastTrainTab(
+              honestVersionSelected: false,
+              honestPromptDismissed: false,
+              onVersionChanged: (_) {},
+              onDismissHonestPrompt: () {},
+              testNotificationService: service,
+            ),
+          ),
+        ),
+      ),
+    );
+    await tester.pumpAndSettle();
+    await _chooseStation(tester, '출발역');
+    await _chooseStation(tester, '도착역');
+    await tester.ensureVisible(find.text('막차 확인'));
+    await tester.tap(find.text('막차 확인'));
+    await tester.pumpAndSettle();
+
+    final testButton = find.byKey(const Key('test-notification-button'));
+    await tester.ensureVisible(testButton);
+    expect(testButton, findsOneWidget);
+    expect(tester.widget<Checkbox>(find.byType(Checkbox)).value, isFalse);
+    await tester.tap(testButton);
+    await tester.pumpAndSettle();
+
+    expect(service.testNotificationCalls, 1);
+    expect(service.scheduleCalls, 0);
+    expect(vm.lastTrainAlarmOn, isFalse);
+    expect(
+      find.text(
+        '테스트 알림을 10초 후 예약했습니다. 실제 출발 알람과는 별도입니다.',
+      ),
+      findsOneWidget,
+    );
+
+    service.testNotificationError = const DepartureAlarmException(
+      '정확한 알람 권한이 거부되었습니다.',
+    );
+    await tester.tap(testButton);
+    await tester.pumpAndSettle();
+
+    expect(service.testNotificationCalls, 2);
+    expect(service.scheduleCalls, 0);
+    expect(vm.lastTrainAlarmOn, isFalse);
+    expect(
+      find.text('테스트 알림 실패: 정확한 알람 권한이 거부되었습니다.'),
+      findsOneWidget,
+    );
+  });
+
+  test('last-train voice response handles due and elapsed times', () {
+    final now = DateTime.utc(2026, 12, 23, 18);
+
+    expect(
+      buildLastTrainVoiceResponse(
+        trainDepartureAt: now.add(const Duration(minutes: 25)),
+        recommendedLeaveAt: now.add(const Duration(minutes: 10)),
+        now: now,
+      ),
+      '막차까지 25분 남았어요. 10분 안에 출발하세요.',
+    );
+    expect(
+      buildLastTrainVoiceResponse(
+        trainDepartureAt: now.add(const Duration(minutes: 25)),
+        recommendedLeaveAt: now.subtract(const Duration(seconds: 1)),
+        now: now,
+      ),
+      '막차까지 25분 남았어요. 권장 출발 시각이 지났으니 지금 바로 출발하세요.',
+    );
+    expect(
+      buildLastTrainVoiceResponse(
+        trainDepartureAt: now.subtract(const Duration(seconds: 1)),
+        recommendedLeaveAt: now.subtract(const Duration(minutes: 16)),
+        now: now,
+      ),
+      '막차 출발 시각이 지났어요. 다음 운행 시간표를 확인해 주세요.',
+    );
+  });
+
+  testWidgets('last-train voice button speaks and displays actual time context',
+      (WidgetTester tester) async {
+    tester.view.physicalSize = const Size(400, 900);
+    tester.view.devicePixelRatio = 1.0;
+    addTearDown(tester.view.reset);
+
+    final now = DateTime.now().toUtc().add(const Duration(hours: 9));
+    final serviceStart = DateTime.utc(now.year, now.month, now.day);
+    final departure = DateTime.utc(
+      serviceStart.year,
+      serviceStart.month,
+      serviceStart.day,
+      now.hour,
+      now.minute,
+    ).add(const Duration(minutes: 61));
+    final arrival = departure.add(const Duration(minutes: 8));
+    final spokenMessages = <String>[];
+    final vm = ScheduleViewModel(
+      repository: FakeScheduleRepository(),
+      line2TimetableRepository: FakeLine2TimetableRepository([
+        _line2Record(
+          rowNumber: 1,
+          stationName: '출발역',
+          departureTime: _serviceTime(serviceStart, departure),
+        ),
+        _line2Record(
+          rowNumber: 2,
+          stationName: '도착역',
+          stt: _serviceTime(serviceStart, arrival),
+        ),
+      ]),
+    );
+    addTearDown(vm.dispose);
+
+    await tester.pumpWidget(
+      ChangeNotifierProvider<ScheduleViewModel>.value(
+        value: vm,
+        child: MaterialApp(
+          home: Scaffold(
+            body: LastTrainTab(
+              honestVersionSelected: false,
+              honestPromptDismissed: false,
+              onVersionChanged: (_) {},
+              onDismissHonestPrompt: () {},
+              voiceSpeaker: (message) async {
+                spokenMessages.add(message);
+              },
+            ),
+          ),
+        ),
+      ),
+    );
+    await tester.pumpAndSettle();
+    await _chooseStation(tester, '출발역');
+    await _chooseStation(tester, '도착역');
+    await tester.ensureVisible(find.text('막차 확인'));
+    await tester.tap(find.text('막차 확인'));
+    await tester.pumpAndSettle();
+
+    final voiceButton = find.byKey(const Key('ask-last-train-voice-button'));
+    await tester.ensureVisible(voiceButton);
+    expect(find.byKey(const Key('last-train-voice-response')), findsNothing);
+    expect(spokenMessages, isEmpty);
+    final response = buildLastTrainVoiceResponse(
+      trainDepartureAt: departure,
+      recommendedLeaveAt: departure.subtract(const Duration(minutes: 15)),
+      now: DateTime.now().toUtc().add(const Duration(hours: 9)),
+    );
+    await tester.tap(voiceButton);
+    await tester.pumpAndSettle();
+
+    expect(find.text(response), findsOneWidget);
+    expect(find.byKey(const Key('last-train-voice-response')), findsOneWidget);
+    expect(spokenMessages, [response]);
   });
 
   testWidgets('Line 2 form reports missing local timetable data',
@@ -1611,7 +1932,7 @@ Future<void> _calculateLine2Recommendation(
       .descendant(of: resultListView, matching: find.byType(Scrollable))
       .first;
   await tester.scrollUntilVisible(
-    find.byKey(const Key('open-dark-pattern-comparison')),
+    find.byKey(const Key('dark-pattern-button-dark')),
     200,
     scrollable: resultScrollable,
   );

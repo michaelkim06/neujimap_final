@@ -1,7 +1,9 @@
 import 'dart:async';
 
+import 'package:flutter/foundation.dart' show kDebugMode;
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
+import 'package:flutter_tts/flutter_tts.dart';
 import 'package:provider/provider.dart';
 
 import '../data/departure_alarm_service.dart';
@@ -9,13 +11,14 @@ import '../data/line2_last_train_calculator.dart';
 import '../data/line2_service_day_resolver.dart';
 import '../schedule_view_model.dart';
 import '../theme.dart';
-import 'dark_pattern_comparison_screen.dart';
 
 class LastTrainTab extends StatefulWidget {
   final bool honestVersionSelected;
   final bool honestPromptDismissed;
   final ValueChanged<bool> onVersionChanged;
   final VoidCallback onDismissHonestPrompt;
+  final DepartureAlarmService? testNotificationService;
+  final Future<void> Function(String message)? voiceSpeaker;
 
   const LastTrainTab({
     super.key,
@@ -23,6 +26,8 @@ class LastTrainTab extends StatefulWidget {
     required this.honestPromptDismissed,
     required this.onVersionChanged,
     required this.onDismissHonestPrompt,
+    this.testNotificationService,
+    this.voiceSpeaker,
   });
 
   @override
@@ -48,11 +53,18 @@ class _LastTrainTabState extends State<LastTrainTab>
   bool _loadingStations = false;
   bool _calculating = false;
   bool _alarmBusy = false;
+  bool _testNotificationBusy = false;
+  bool _voiceBusy = false;
   Object? _stationLoadError;
   String? _inputMessage;
   String? _calculationError;
   String? _alarmMessage;
+  String? _testNotificationMessage;
+  String? _voiceResponse;
+  String? _voiceError;
   Line2LastTrainRecommendation? _recommendation;
+  Timer? _naggingTimer;
+  int _naggingRefusals = 0;
 
   @override
   void initState() {
@@ -72,6 +84,7 @@ class _LastTrainTabState extends State<LastTrainTab>
 
   @override
   void dispose() {
+    _naggingTimer?.cancel();
     _walkingController.dispose();
     _serviceDayResolver.dispose();
     super.dispose();
@@ -282,6 +295,70 @@ class _LastTrainTabState extends State<LastTrainTab>
     }
   }
 
+  Future<void> _scheduleTestNotification() async {
+    if (_testNotificationBusy) return;
+    setState(() {
+      _testNotificationBusy = true;
+      _testNotificationMessage = null;
+    });
+    try {
+      final service =
+          widget.testNotificationService ?? AndroidLocalDepartureAlarmService();
+      await service.scheduleTestNotification();
+      if (!mounted) return;
+      setState(() {
+        _testNotificationMessage = '테스트 알림을 10초 후 예약했습니다. 실제 출발 알람과는 별도입니다.';
+      });
+    } on DepartureAlarmException catch (error) {
+      if (mounted) {
+        setState(
+          () => _testNotificationMessage = '테스트 알림 실패: ${error.message}',
+        );
+      }
+    } catch (error) {
+      if (mounted) {
+        setState(
+          () => _testNotificationMessage = '테스트 알림 실패: 예약하지 못했습니다: $error',
+        );
+      }
+    } finally {
+      if (mounted) setState(() => _testNotificationBusy = false);
+    }
+  }
+
+  Future<void> _answerLastTrainQuestion() async {
+    final recommendation = _recommendation;
+    if (recommendation == null || _voiceBusy) return;
+
+    final response = buildLastTrainVoiceResponse(
+      trainDepartureAt: recommendation.trainDepartureAt,
+      recommendedLeaveAt: recommendation.recommendedLeaveAt,
+      now: _seoulNow(),
+    );
+    setState(() {
+      _voiceBusy = true;
+      _voiceResponse = response;
+      _voiceError = null;
+    });
+
+    try {
+      final speaker = widget.voiceSpeaker;
+      if (speaker != null) {
+        await speaker(response);
+      } else {
+        final tts = FlutterTts();
+        await tts.setLanguage('ko-KR');
+        await tts.speak(response);
+      }
+    } catch (error) {
+      if (mounted) {
+        setState(() => _voiceError = '음성 안내를 재생하지 못했습니다: $error');
+      }
+    } finally {
+      if (mounted) setState(() => _voiceBusy = false);
+    }
+  }
+
   void _showAlarmFeedback(String message) {
     ScaffoldMessenger.of(context)
       ..hideCurrentSnackBar()
@@ -489,11 +566,29 @@ class _LastTrainTabState extends State<LastTrainTab>
           const SizedBox(height: 8),
           Align(
             alignment: Alignment.centerLeft,
-            child: TextButton.icon(
-              key: const Key('open-dark-pattern-comparison'),
-              onPressed: _showDarkPatternComparison,
-              icon: const Icon(Icons.compare_arrows, size: 18),
-              label: const Text('다크패턴 비교 체험'),
+            child: Wrap(
+              spacing: 8,
+              runSpacing: 4,
+              children: [
+                OutlinedButton(
+                  key: const Key('dark-pattern-button-dark'),
+                  onPressed: () => _startNaggingExperience(honest: false),
+                  style: OutlinedButton.styleFrom(
+                    foregroundColor: Colors.white,
+                    side: const BorderSide(color: Colors.white54),
+                  ),
+                  child: const Text('다크패턴 체험 (×)'),
+                ),
+                OutlinedButton(
+                  key: const Key('dark-pattern-button-honest'),
+                  onPressed: () => _startNaggingExperience(honest: true),
+                  style: OutlinedButton.styleFrom(
+                    foregroundColor: Colors.white,
+                    side: const BorderSide(color: Colors.white54),
+                  ),
+                  child: const Text('정직한 버전 체험 (○)'),
+                ),
+              ],
             ),
           ),
         ],
@@ -501,40 +596,101 @@ class _LastTrainTabState extends State<LastTrainTab>
     );
   }
 
-  Future<void> _showDarkPatternComparison() async {
-    var honestVersionSelected = widget.honestVersionSelected;
-    var honestPromptDismissed = widget.honestPromptDismissed;
+  void _startNaggingExperience({required bool honest}) {
+    _naggingTimer?.cancel();
+    unawaited(_showNaggingPrompt(honest: honest));
+  }
 
+  Future<void> _showNaggingPrompt({required bool honest}) async {
+    if (!mounted) return;
     await showDialog<void>(
       context: context,
-      builder: (dialogContext) => StatefulBuilder(
-        builder: (context, setDialogState) => AlertDialog(
-          title: const Text('교육용 시뮬레이션'),
-          content: SizedBox(
-            width: MediaQuery.sizeOf(context).width * 0.82,
-            height: MediaQuery.sizeOf(context).height * 0.62,
-            child: DarkPatternComparisonScreen(
-              honestVersionSelected: honestVersionSelected,
-              honestPromptDismissed: honestPromptDismissed,
-              onVersionChanged: (value) {
-                widget.onVersionChanged(value);
-                setDialogState(() => honestVersionSelected = value);
-              },
-              onDismissHonestPrompt: () {
-                widget.onDismissHonestPrompt();
-                setDialogState(() => honestPromptDismissed = true);
-              },
+      builder: (dialogContext) => AlertDialog(
+        insetPadding: const EdgeInsets.symmetric(horizontal: 20, vertical: 24),
+        title: const Text('교육용 시뮬레이션'),
+        content: Column(
+          mainAxisSize: MainAxisSize.min,
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [
+            const Text(
+              '막차 알람을 설정하시겠어요?',
+              key: Key('dark-pattern-request'),
             ),
-          ),
-          actions: [
+            const SizedBox(height: 12),
+            FilledButton(
+              key: const Key('simulated-alarm-button'),
+              onPressed: () => _showNaggingSimulationNotice(dialogContext),
+              child: const Text('알람 설정'),
+            ),
+            OutlinedButton(
+              key: const Key('simulated-refusal-button'),
+              onPressed: () => _refuseNaggingPrompt(
+                dialogContext,
+                honest: honest,
+              ),
+              child: const Text('괜찮아요'),
+            ),
             TextButton(
-              onPressed: () => Navigator.pop(dialogContext),
-              child: const Text('닫기'),
+              key: const Key('end-nagging-experience-dialog'),
+              onPressed: () {
+                _cancelNaggingRepeat();
+                Navigator.pop(dialogContext);
+              },
+              child: const Text('체험 종료'),
             ),
           ],
         ),
       ),
     );
+  }
+
+  void _refuseNaggingPrompt(
+    BuildContext dialogContext, {
+    required bool honest,
+  }) {
+    Navigator.pop(dialogContext);
+    if (honest) {
+      widget.onDismissHonestPrompt();
+      return;
+    }
+
+    _naggingRefusals++;
+    if (_naggingRefusals >= 3) return;
+
+    _naggingTimer = Timer(const Duration(seconds: 2), () {
+      _naggingTimer = null;
+      if (!mounted) return;
+      ScaffoldMessenger.of(context).hideCurrentSnackBar();
+      unawaited(_showNaggingPrompt(honest: false));
+    });
+    ScaffoldMessenger.of(context)
+      ..hideCurrentSnackBar()
+      ..showSnackBar(
+        SnackBar(
+          content: const Text('2초 후 다시 표시됩니다.'),
+          duration: const Duration(seconds: 2),
+          action: SnackBarAction(
+            key: const Key('end-nagging-experience'),
+            label: '체험 종료',
+            onPressed: _cancelNaggingRepeat,
+          ),
+        ),
+      );
+  }
+
+  void _cancelNaggingRepeat() {
+    _naggingTimer?.cancel();
+    _naggingTimer = null;
+  }
+
+  void _showNaggingSimulationNotice(BuildContext context) {
+    ScaffoldMessenger.of(context)
+      ..hideCurrentSnackBar()
+      ..showSnackBar(
+        const SnackBar(
+          content: Text('교육용 시뮬레이션입니다. 실제 알람은 설정되지 않았어요.'),
+        ),
+      );
   }
 
   static const _unsupportedScheduleMessage =
@@ -675,6 +831,63 @@ class _LastTrainTabState extends State<LastTrainTab>
               ],
             ],
           ),
+          TextButton.icon(
+            key: const Key('ask-last-train-voice-button'),
+            onPressed: _voiceBusy ? null : _answerLastTrainQuestion,
+            style: TextButton.styleFrom(
+              foregroundColor: Colors.white,
+              padding: EdgeInsets.zero,
+            ),
+            icon: _voiceBusy
+                ? const SizedBox.square(
+                    dimension: 16,
+                    child: CircularProgressIndicator(
+                      strokeWidth: 2,
+                      color: Colors.white,
+                    ),
+                  )
+                : const Icon(Icons.record_voice_over_outlined, size: 18),
+            label: const Text('막차까지 몇 분 남았어?'),
+          ),
+          if (_voiceResponse != null)
+            Text(
+              _voiceResponse!,
+              key: const Key('last-train-voice-response'),
+              style: const TextStyle(color: Colors.white),
+            ),
+          if (_voiceError != null)
+            Text(
+              _voiceError!,
+              key: const Key('last-train-voice-error'),
+              style: const TextStyle(color: Colors.white70, fontSize: 12),
+            ),
+          if (kDebugMode) ...[
+            TextButton.icon(
+              key: const Key('test-notification-button'),
+              onPressed:
+                  _testNotificationBusy ? null : _scheduleTestNotification,
+              style: TextButton.styleFrom(
+                foregroundColor: Colors.white,
+                padding: EdgeInsets.zero,
+              ),
+              icon: _testNotificationBusy
+                  ? const SizedBox.square(
+                      dimension: 16,
+                      child: CircularProgressIndicator(
+                        strokeWidth: 2,
+                        color: Colors.white,
+                      ),
+                    )
+                  : const Icon(Icons.notifications_active_outlined, size: 18),
+              label: const Text('테스트 알림 (10초 후)'),
+            ),
+            if (_testNotificationMessage != null)
+              Text(
+                _testNotificationMessage!,
+                key: const Key('test-notification-message'),
+                style: const TextStyle(color: Colors.white70, fontSize: 12),
+              ),
+          ],
           Text(
             '열차 ${recommendation.originRecord.trainNumber} · '
             '${_weekTag == 'DAY' ? '평일' : '토요일'} 시간표 · '
@@ -731,3 +944,27 @@ class _LastTrainTabState extends State<LastTrainTab>
 }
 
 DateTime _seoulNow() => DateTime.now().toUtc().add(const Duration(hours: 9));
+
+String buildLastTrainVoiceResponse({
+  required DateTime trainDepartureAt,
+  required DateTime recommendedLeaveAt,
+  required DateTime now,
+}) {
+  int minutesUntil(DateTime time) {
+    final milliseconds = time.difference(now).inMilliseconds;
+    return milliseconds <= 0 ? 0 : (milliseconds + 59999) ~/ 60000;
+  }
+
+  final trainMinutes = minutesUntil(trainDepartureAt);
+  if (trainMinutes == 0) {
+    return '막차 출발 시각이 지났어요. 다음 운행 시간표를 확인해 주세요.';
+  }
+
+  final leaveMinutes = minutesUntil(recommendedLeaveAt);
+  if (leaveMinutes == 0) {
+    return '막차까지 $trainMinutes분 남았어요. '
+        '권장 출발 시각이 지났으니 지금 바로 출발하세요.';
+  }
+
+  return '막차까지 $trainMinutes분 남았어요. $leaveMinutes분 안에 출발하세요.';
+}

@@ -282,6 +282,31 @@ class ScheduleViewModel extends ChangeNotifier {
     notifyListeners();
   }
 
+  Future<void> scheduleAppointmentAlarm({
+    required String appointmentId,
+    required String appointmentTitle,
+    required DateTime recommendedLeaveAt,
+  }) =>
+      _departureAlarmService.scheduleAppointmentDeparture(
+        appointmentId: appointmentId,
+        appointmentTitle: appointmentTitle,
+        recommendedLeaveAt: recommendedLeaveAt,
+      );
+
+  Future<void> cancelAppointmentAlarm({
+    required String appointmentId,
+  }) =>
+      _departureAlarmService.cancelAppointmentDeparture(
+        appointmentId: appointmentId,
+      );
+
+  Future<bool> hasAppointmentAlarm({
+    required String appointmentId,
+  }) =>
+      _departureAlarmService.hasAppointmentDeparture(
+        appointmentId: appointmentId,
+      );
+
   void setOrigin(OriginResult result) {
     _originLabel = result.label;
     _originAddress = result.address;

@@ -5,6 +5,7 @@ import 'package:flutter/services.dart';
 import 'package:provider/provider.dart';
 
 import '../data/appointment_departure_calculator.dart';
+import '../data/departure_alarm_service.dart';
 import '../data/appointment_line2_departure_calculator.dart';
 import '../data/line2_service_day_resolver.dart';
 import '../models.dart';
@@ -41,6 +42,9 @@ class _AppointmentDetailScreenState extends State<AppointmentDetailScreen> {
   bool _savingStations = false;
   bool _loadingAutomaticDeparture = true;
   bool _savingDestinationWalking = false;
+  bool _appointmentAlarmLoading = true;
+  bool _appointmentAlarmBusy = false;
+  bool _appointmentAlarmOn = false;
   bool _deletingAppointment = false;
   bool _stationsDirty = false;
   Object? _stationLoadError;
@@ -52,6 +56,7 @@ class _AppointmentDetailScreenState extends State<AppointmentDetailScreen> {
   int _destinationWalkingMinutes = 0;
   String? _destinationWalkingError;
   String? _deleteErrorMessage;
+  String? _appointmentAlarmError;
   int _automaticCalculationVersion = 0;
 
   @override
@@ -109,6 +114,7 @@ class _AppointmentDetailScreenState extends State<AppointmentDetailScreen> {
         _stationsDirty = departureStation != _appointment.departureStation;
       });
       await _calculateAutomaticDeparture();
+      await _loadAppointmentAlarmState();
     } catch (error) {
       if (!mounted) return;
       setState(() {
@@ -116,7 +122,68 @@ class _AppointmentDetailScreenState extends State<AppointmentDetailScreen> {
         _stationLoadError = error;
         _loadingAutomaticDeparture = false;
         _automaticUnavailableReason = '2호선 시간표 또는 약속별 설정을 불러오지 못했어요.';
+        _appointmentAlarmLoading = false;
       });
+    }
+  }
+
+  Future<void> _loadAppointmentAlarmState() async {
+    if (!mounted) return;
+    try {
+      final isScheduled = await context
+          .read<ScheduleViewModel>()
+          .hasAppointmentAlarm(appointmentId: _appointment.id);
+      if (!mounted) return;
+      setState(() {
+        _appointmentAlarmOn = isScheduled;
+        _appointmentAlarmLoading = false;
+        _appointmentAlarmError = null;
+      });
+    } catch (error) {
+      if (!mounted) return;
+      setState(() {
+        _appointmentAlarmLoading = false;
+        _appointmentAlarmError = '예약된 약속 알람을 확인하지 못했어요: $error';
+      });
+    }
+  }
+
+  Future<void> _toggleAppointmentAlarm(
+    bool enabled,
+    DateTime? recommendedDeparture,
+  ) async {
+    if (_appointmentAlarmBusy) return;
+    if (enabled &&
+        (recommendedDeparture == null ||
+            !recommendedDeparture.isAfter(DateTime.now()))) {
+      return;
+    }
+
+    setState(() {
+      _appointmentAlarmBusy = true;
+      _appointmentAlarmError = null;
+    });
+    try {
+      final vm = context.read<ScheduleViewModel>();
+      if (enabled) {
+        await vm.scheduleAppointmentAlarm(
+          appointmentId: _appointment.id,
+          appointmentTitle: _appointment.title,
+          recommendedLeaveAt: recommendedDeparture!,
+        );
+      } else {
+        await vm.cancelAppointmentAlarm(appointmentId: _appointment.id);
+      }
+      if (!mounted) return;
+      setState(() => _appointmentAlarmOn = enabled);
+    } on DepartureAlarmException catch (error) {
+      if (mounted) setState(() => _appointmentAlarmError = error.message);
+    } catch (error) {
+      if (mounted) {
+        setState(() => _appointmentAlarmError = '약속 알람 작업에 실패했어요: $error');
+      }
+    } finally {
+      if (mounted) setState(() => _appointmentAlarmBusy = false);
     }
   }
 
@@ -891,6 +958,11 @@ class _AppointmentDetailScreenState extends State<AppointmentDetailScreen> {
           ],
           if (!vm.appointmentLocalSettingsLoading &&
               vm.appointmentLocalSettingsError == null) ...[
+            _appointmentAlarmControl(
+              recommendation?.recommendedLeaveAt ??
+                  (_loadingAutomaticDeparture ? null : recommendedDeparture),
+              departureCalculating: _loadingAutomaticDeparture,
+            ),
             const SizedBox(height: 8),
             Row(
               children: [
@@ -961,6 +1033,74 @@ class _AppointmentDetailScreenState extends State<AppointmentDetailScreen> {
           ],
         ],
       ),
+    );
+  }
+
+  Widget _appointmentAlarmControl(
+    DateTime? recommendedDeparture, {
+    required bool departureCalculating,
+  }) {
+    final unavailableReason = departureCalculating
+        ? '권장 출발 시각 계산 중…'
+        : _appointmentAlarmLoading
+            ? '예약된 알람 확인 중…'
+        : recommendedDeparture == null
+            ? '권장 출발 시각을 계산할 수 없어 알람을 설정할 수 없어요.'
+            : !recommendedDeparture.isAfter(_now)
+                ? '권장 출발 시각이 지나 알람을 설정할 수 없어요.'
+                : null;
+    final message = _appointmentAlarmError ?? unavailableReason;
+    final canSchedule = !_appointmentAlarmLoading &&
+        !departureCalculating &&
+        !_appointmentAlarmBusy &&
+        recommendedDeparture != null &&
+        recommendedDeparture.isAfter(_now);
+
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        Material(
+          color: Colors.transparent,
+          child: CheckboxListTile(
+            key: const Key('appointment-departure-alarm'),
+            value: _appointmentAlarmOn,
+            onChanged: canSchedule
+                ? (enabled) => _toggleAppointmentAlarm(
+                      enabled ?? false,
+                      recommendedDeparture,
+                    )
+                : null,
+            dense: true,
+            contentPadding: EdgeInsets.zero,
+            controlAffinity: ListTileControlAffinity.leading,
+            activeColor: Colors.white,
+            checkColor: AppColors.night,
+            side: const BorderSide(color: Colors.white70),
+            title: const Text(
+              '알람 설정',
+              style: TextStyle(color: Colors.white),
+            ),
+            secondary: _appointmentAlarmBusy
+                ? const SizedBox.square(
+                    dimension: 18,
+                    child: CircularProgressIndicator(
+                      strokeWidth: 2,
+                      color: Colors.white,
+                    ),
+                  )
+                : null,
+          ),
+        ),
+        if (message != null)
+          Padding(
+            padding: const EdgeInsets.only(left: 48),
+            child: Text(
+              message,
+              key: const Key('appointment-alarm-message'),
+              style: const TextStyle(color: Colors.white70, fontSize: 12),
+            ),
+          ),
+      ],
     );
   }
 
