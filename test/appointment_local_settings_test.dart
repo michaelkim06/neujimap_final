@@ -7,8 +7,8 @@ import 'package:shared_preferences/shared_preferences.dart';
 
 class _MemorySettingsStore implements AppointmentLocalSettingsStore {
   SavedHomeProfile? home;
-  AppointmentDepartureSettings settings =
-      const AppointmentDepartureSettings();
+  AppointmentDepartureSettings settings = const AppointmentDepartureSettings();
+  final Map<String, int> destinationWalkingMinutes = {};
 
   @override
   Future<void> deleteSavedHome() async {
@@ -32,6 +32,18 @@ class _MemorySettingsStore implements AppointmentLocalSettingsStore {
   @override
   Future<void> saveSavedHome(SavedHomeProfile home) async {
     this.home = home;
+  }
+
+  @override
+  Future<int> loadDestinationWalkingMinutes(String appointmentId) async =>
+      destinationWalkingMinutes[appointmentId] ?? 0;
+
+  @override
+  Future<void> saveDestinationWalkingMinutes(
+    String appointmentId,
+    int minutes,
+  ) async {
+    destinationWalkingMinutes[appointmentId] = minutes;
   }
 }
 
@@ -108,6 +120,23 @@ void main() {
     expect(reloaded?.walkingMinutes, isNull);
   });
 
+  test('destination walking minutes are local to each appointment', () async {
+    SharedPreferences.setMockInitialValues({});
+    final store = SharedPreferencesAppointmentSettingsStore();
+    expect(await store.loadDestinationWalkingMinutes('appointment-1'), 0);
+
+    await store.saveDestinationWalkingMinutes('appointment-1', 12);
+    await store.saveDestinationWalkingMinutes('appointment-2', 4);
+
+    final reloaded = SharedPreferencesAppointmentSettingsStore();
+    expect(await reloaded.loadDestinationWalkingMinutes('appointment-1'), 12);
+    expect(await reloaded.loadDestinationWalkingMinutes('appointment-2'), 4);
+    await expectLater(
+      reloaded.saveDestinationWalkingMinutes('appointment-1', -1),
+      throwsArgumentError,
+    );
+  });
+
   test('selecting saved home changes only the local departure label', () async {
     final store = _MemorySettingsStore();
     final viewModel = ScheduleViewModel(
@@ -121,7 +150,8 @@ void main() {
     await viewModel.selectSavedHome();
 
     expect(viewModel.appointmentDepartureSettings.originLabel, '집 - 101동');
-    expect(viewModel.appointmentDepartureSettings.expectedTravelMinutes, isNull);
+    expect(
+        viewModel.appointmentDepartureSettings.expectedTravelMinutes, isNull);
     expect(viewModel.appointmentDepartureSettings.safetyBufferMinutes, 5);
 
     await viewModel.saveHomeProfile(const SavedHomeProfile('집 - 202동'));
@@ -130,6 +160,7 @@ void main() {
     await viewModel.deleteSavedHome();
     expect(viewModel.savedHome, isNull);
     expect(viewModel.appointmentDepartureSettings.originLabel, isEmpty);
-    expect(viewModel.appointmentDepartureSettings.expectedTravelMinutes, isNull);
+    expect(
+        viewModel.appointmentDepartureSettings.expectedTravelMinutes, isNull);
   });
 }

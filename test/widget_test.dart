@@ -249,6 +249,8 @@ void main() {
     );
     final viewModel = ScheduleViewModel(
       repository: FakeScheduleRepository(appointments: [appointment]),
+      line2TimetableRepository:
+          FakeLine2TimetableRepository(_line2TestRecords()),
       appointmentLocalSettingsStore: settingsStore,
     );
     addTearDown(viewModel.dispose);
@@ -258,6 +260,13 @@ void main() {
     await tester.tap(find.byKey(const Key('appointment-row-1')));
     await _pumpDetail(tester);
 
+    expect(find.byKey(const Key('timetable-departure-unavailable')),
+        findsOneWidget);
+    expect(find.byKey(const Key('manual-departure-fallback')), findsOneWidget);
+    expect(
+      find.byKey(const Key('timetable-recommended-leave-time')),
+      findsNothing,
+    );
     final expectedDeparture = arrivalAt.subtract(const Duration(minutes: 35));
     final expectedTime = '${expectedDeparture.hour.toString().padLeft(2, '0')}:'
         '${expectedDeparture.minute.toString().padLeft(2, '0')}';
@@ -275,6 +284,112 @@ void main() {
     expect(find.byKey(const Key('departure-countdown')), findsOneWidget);
     expect(find.text('18:12'), findsNothing);
     expect(find.textContaining('44분'), findsNothing);
+  });
+
+  testWidgets('appointment detail shows a direct timetable recommendation',
+      (WidgetTester tester) async {
+    tester.view.physicalSize = const Size(400, 800);
+    tester.view.devicePixelRatio = 1.0;
+    addTearDown(tester.view.reset);
+
+    const appointment = Appointment(
+      id: 'timetable-appointment',
+      title: '시간표 약속',
+      arriveDate: '2026-12-28',
+      arriveAt: '11:00',
+      place: '약속 장소',
+      departureStation: '출발역',
+      destinationStation: '도착역',
+      leaveInMin: 0,
+      leaveAt: '17:00',
+      etaAt: '17:30',
+      slackMin: 0,
+      progress: 0,
+      recommended: RouteSummary(durationMin: 30, transfers: 0, walkMin: 0),
+      prep: [],
+    );
+    final settingsStore = SharedPreferencesAppointmentSettingsStore();
+    await settingsStore.saveSavedHome(
+      const SavedHomeProfile(
+        '내 집',
+        line2StationName: '출발역',
+        walkingMinutes: 7,
+      ),
+    );
+    await settingsStore.saveDepartureSettings(
+      const AppointmentDepartureSettings(
+        expectedTravelMinutes: 30,
+        safetyBufferMinutes: 5,
+      ),
+    );
+    final timetable = [
+      _line2Record(
+        rowNumber: 1,
+        stationName: '출발역',
+        departureTime: '10:20:00',
+      ),
+      _line2Record(
+        rowNumber: 2,
+        stationName: '도착역',
+        stt: '10:50:00',
+      ),
+    ];
+    final repository = FakeScheduleRepository(appointments: [appointment]);
+    final viewModel = ScheduleViewModel(
+      repository: repository,
+      line2TimetableRepository: FakeLine2TimetableRepository(timetable),
+      appointmentLocalSettingsStore: settingsStore,
+    );
+    addTearDown(viewModel.dispose);
+
+    await tester.pumpWidget(NeujiMapApp(viewModel: viewModel));
+    await tester.pumpAndSettle();
+    await tester.tap(
+      find.byKey(const Key('appointment-row-timetable-appointment')),
+    );
+    await _pumpDetail(tester);
+
+    expect(find.text('10:08'), findsOneWidget);
+    expect(
+      find.byKey(const Key('timetable-recommended-leave-time')),
+      findsOneWidget,
+    );
+    expect(
+      find.text(
+        '열차 2026-12-28 10:20 출발 → 2026-12-28 10:50 도착',
+      ),
+      findsOneWidget,
+    );
+    expect(
+      find.text(
+        '출발역까지 도보 7분 (내 집 설정) · 승차 전 여유 5분 · 역에서 약속 장소까지 0분',
+      ),
+      findsOneWidget,
+    );
+    expect(find.byKey(const Key('manual-departure-fallback')), findsNothing);
+    expect(find.text('10:25'), findsNothing);
+    expect(repository.storedAppointments.single.leaveAt, '17:00');
+    expect(repository.patchCalls, 0);
+
+    await tester.tap(
+      find.byKey(const Key('edit-destination-walking-minutes')),
+    );
+    await tester.pumpAndSettle();
+    await tester.enterText(
+      find.byKey(const Key('destination-walking-minutes-field')),
+      '20',
+    );
+    await tester.tap(find.text('저장').last);
+    await tester.pumpAndSettle();
+    expect(
+        await settingsStore.loadDestinationWalkingMinutes(
+          'timetable-appointment',
+        ),
+        20);
+    expect(find.text('역→약속 장소 도보 20분 수정'), findsOneWidget);
+    expect(find.byKey(const Key('timetable-departure-unavailable')),
+        findsOneWidget);
+    expect(find.byKey(const Key('manual-departure-fallback')), findsOneWidget);
   });
 
   testWidgets('appointment detail keeps the past-departure message',
@@ -310,6 +425,8 @@ void main() {
     );
     final vm = ScheduleViewModel(
       repository: FakeScheduleRepository(appointments: [appointment]),
+      line2TimetableRepository:
+          FakeLine2TimetableRepository(_line2TestRecords()),
       appointmentLocalSettingsStore: settingsStore,
     );
     addTearDown(vm.dispose);
@@ -386,6 +503,8 @@ void main() {
       repository: FakeScheduleRepository(
         appointments: [later, past, soon],
       ),
+      line2TimetableRepository:
+          FakeLine2TimetableRepository(_line2TestRecords()),
       appointmentLocalSettingsStore: settingsStore,
     );
     addTearDown(vm.dispose);

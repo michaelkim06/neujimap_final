@@ -32,6 +32,11 @@ abstract interface class AppointmentLocalSettingsStore {
   Future<void> deleteSavedHome();
   Future<AppointmentDepartureSettings> loadDepartureSettings();
   Future<void> saveDepartureSettings(AppointmentDepartureSettings settings);
+  Future<int> loadDestinationWalkingMinutes(String appointmentId);
+  Future<void> saveDestinationWalkingMinutes(
+    String appointmentId,
+    int minutes,
+  );
 }
 
 class SharedPreferencesAppointmentSettingsStore
@@ -43,8 +48,7 @@ class SharedPreferencesAppointmentSettingsStore
   static const _travelMinutesKey = 'neujimap.expected_travel_minutes';
   static const _safetyBufferKey = 'neujimap.safety_buffer_minutes';
 
-  Future<SharedPreferences> get _preferences =>
-      SharedPreferences.getInstance();
+  Future<SharedPreferences> get _preferences => SharedPreferences.getInstance();
 
   @override
   Future<SavedHomeProfile?> loadSavedHome() async {
@@ -154,5 +158,38 @@ class SharedPreferencesAppointmentSettingsStore
       await preferences.setInt(_travelMinutesKey, travelMinutes);
     }
     await preferences.setInt(_safetyBufferKey, settings.safetyBufferMinutes);
+  }
+
+  @override
+  Future<int> loadDestinationWalkingMinutes(String appointmentId) async {
+    final preferences = await _preferences;
+    final minutes =
+        preferences.getInt(_destinationWalkingKey(appointmentId)) ?? 0;
+    if (minutes < 0) {
+      throw const FormatException(
+        'Destination walking time cannot be negative.',
+      );
+    }
+    return minutes;
+  }
+
+  @override
+  Future<void> saveDestinationWalkingMinutes(
+    String appointmentId,
+    int minutes,
+  ) async {
+    if (minutes < 0) {
+      throw ArgumentError.value(minutes, 'minutes');
+    }
+    final preferences = await _preferences;
+    await preferences.setInt(_destinationWalkingKey(appointmentId), minutes);
+  }
+
+  String _destinationWalkingKey(String appointmentId) {
+    final id = appointmentId.trim();
+    if (id.isEmpty) {
+      throw ArgumentError.value(appointmentId, 'appointmentId');
+    }
+    return 'neujimap.destination_walking_minutes.$id';
   }
 }

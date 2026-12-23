@@ -1,9 +1,12 @@
 import 'dart:async';
 
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 import 'package:provider/provider.dart';
 
 import '../data/appointment_departure_calculator.dart';
+import '../data/appointment_line2_departure_calculator.dart';
+import '../data/line2_service_day_resolver.dart';
 import '../models.dart';
 import '../schedule_view_model.dart';
 import '../theme.dart';
@@ -33,15 +36,26 @@ class _AppointmentDetailScreenState extends State<AppointmentDetailScreen> {
   String? _destinationStation;
   String? _recommendedDepartureStation;
   List<String> _stations = const [];
+  late final Line2ServiceDayResolver _serviceDayResolver;
   bool _loadingStations = true;
   bool _savingStations = false;
+  bool _loadingAutomaticDeparture = true;
+  bool _savingDestinationWalking = false;
   bool _stationsDirty = false;
   Object? _stationLoadError;
   String? _stationErrorMessage;
+  Object? _automaticCalculationError;
+  String? _automaticUnavailableReason;
+  String? _automaticScheduleLabel;
+  AppointmentLine2DepartureRecommendation? _automaticRecommendation;
+  int _destinationWalkingMinutes = 0;
+  String? _destinationWalkingError;
+  int _automaticCalculationVersion = 0;
 
   @override
   void initState() {
     super.initState();
+    _serviceDayResolver = Line2ServiceDayResolver();
     _appointment = widget.appointment;
     _departureStation = _appointment.departureStation;
     _destinationStation = _appointment.destinationStation;
@@ -57,6 +71,7 @@ class _AppointmentDetailScreenState extends State<AppointmentDetailScreen> {
   @override
   void dispose() {
     _countdownTimer?.cancel();
+    _serviceDayResolver.dispose();
     super.dispose();
   }
 
@@ -69,6 +84,8 @@ class _AppointmentDetailScreenState extends State<AppointmentDetailScreen> {
       final vm = context.read<ScheduleViewModel>();
       final records = await vm.fetchLine2Timetable('DAY');
       await vm.appointmentLocalSettingsReady;
+      final destinationWalkingMinutes =
+          await vm.loadAppointmentDestinationWalkingMinutes(_appointment.id);
       final stations =
           records.map((record) => record.stationName).toSet().toList()..sort();
       if (!mounted) return;
@@ -78,27 +95,34 @@ class _AppointmentDetailScreenState extends State<AppointmentDetailScreen> {
           savedStation != null && stations.contains(savedStation)
               ? savedStation
               : null;
-      final departureStation = _appointment.departureStation ??
-          recommendedStation;
+      final departureStation =
+          _appointment.departureStation ?? recommendedStation;
       setState(() {
         _stations = stations;
+        _destinationWalkingMinutes = destinationWalkingMinutes;
         _loadingStations = false;
         _recommendedDepartureStation = recommendedStation;
         _departureStation = departureStation;
         _destinationStation = _appointment.destinationStation;
-        _stationsDirty =
-            departureStation != _appointment.departureStation;
+        _stationsDirty = departureStation != _appointment.departureStation;
       });
+      await _calculateAutomaticDeparture();
     } catch (error) {
       if (!mounted) return;
       setState(() {
         _loadingStations = false;
         _stationLoadError = error;
+        _loadingAutomaticDeparture = false;
+        _automaticUnavailableReason = '2호선 시간표 또는 약속별 설정을 불러오지 못했어요.';
       });
     }
   }
 
   void _onStationChanged({required bool departure, String? station}) {
+    final changed = departure
+        ? _departureStation != station
+        : _destinationStation != station;
+    if (!changed) return;
     setState(() {
       if (departure) {
         _departureStation = station;
@@ -109,6 +133,7 @@ class _AppointmentDetailScreenState extends State<AppointmentDetailScreen> {
           _destinationStation != _appointment.destinationStation;
       _stationErrorMessage = null;
     });
+    unawaited(_calculateAutomaticDeparture());
   }
 
   Future<void> _saveStations() async {
@@ -128,8 +153,7 @@ class _AppointmentDetailScreenState extends State<AppointmentDetailScreen> {
       if (!mounted) return;
       if (!saved) {
         setState(() {
-          _stationErrorMessage =
-              vm.mutationError ?? '역 선택을 저장하지 못했어요.';
+          _stationErrorMessage = vm.mutationError ?? '역 선택을 저장하지 못했어요.';
         });
         return;
       }
@@ -157,10 +181,130 @@ class _AppointmentDetailScreenState extends State<AppointmentDetailScreen> {
     }
   }
 
-  Future<void> _editDepartureSettings() => showDialog<void>(
-        context: context,
-        builder: (_) => const AppointmentDepartureSettingsDialog(),
+  Future<void> _editDepartureSettings() async {
+    await showDialog<void>(
+      context: context,
+      builder: (_) => const AppointmentDepartureSettingsDialog(),
+    );
+    if (mounted) await _calculateAutomaticDeparture();
+  }
+
+  Future<void> _editDestinationWalkingMinutes() async {
+    final selectedMinutes = await showDialog<int>(
+      context: context,
+      builder: (_) => _DestinationWalkingMinutesDialog(
+        initialMinutes: _destinationWalkingMinutes,
+      ),
+    );
+    if (selectedMinutes == null || !mounted) return;
+
+    setState(() {
+      _savingDestinationWalking = true;
+      _destinationWalkingError = null;
+    });
+    try {
+      await context
+          .read<ScheduleViewModel>()
+          .saveAppointmentDestinationWalkingMinutes(
+            _appointment.id,
+            selectedMinutes,
+          );
+      if (!mounted) return;
+      setState(() => _destinationWalkingMinutes = selectedMinutes);
+      await _calculateAutomaticDeparture();
+    } catch (_) {
+      if (mounted) {
+        setState(() => _destinationWalkingError = '도보 시간을 저장하지 못했어요.');
+      }
+    } finally {
+      if (mounted) setState(() => _savingDestinationWalking = false);
+    }
+  }
+
+  Future<void> _calculateAutomaticDeparture() async {
+    final calculationVersion = ++_automaticCalculationVersion;
+    setState(() {
+      _loadingAutomaticDeparture = true;
+      _automaticCalculationError = null;
+      _automaticUnavailableReason = null;
+      _automaticScheduleLabel = null;
+      _automaticRecommendation = null;
+    });
+
+    void finishUnavailable(String reason, {Object? error}) {
+      if (!mounted || calculationVersion != _automaticCalculationVersion) {
+        return;
+      }
+      setState(() {
+        _loadingAutomaticDeparture = false;
+        _automaticUnavailableReason = reason;
+        _automaticCalculationError = error;
+      });
+    }
+
+    final arrivalAt = appointmentArrivalDateTime(_appointment);
+    final originStation = _departureStation;
+    final destinationStation = _destinationStation;
+    if (_stationLoadError != null) {
+      finishUnavailable('2호선 역 목록을 불러오지 못했어요.');
+      return;
+    }
+    if (arrivalAt == null) {
+      finishUnavailable('약속 날짜와 도착 시각을 확인해 주세요.');
+      return;
+    }
+    if (originStation == null || destinationStation == null) {
+      finishUnavailable('출발역과 도착역을 선택해 주세요.');
+      return;
+    }
+
+    final serviceDayStart = line2ServiceDayStartForAppointment(arrivalAt);
+    final weekTag = _serviceDayResolver.weekTagFor(serviceDayStart);
+    if (weekTag == null) {
+      finishUnavailable(
+        '일요일·공휴일 또는 지원하지 않는 연도의 시간표는 계산할 수 없어요.',
       );
+      return;
+    }
+
+    final vm = context.read<ScheduleViewModel>();
+    final savedHome = vm.savedHome;
+    final originWalkingMinutes = savedHome?.line2StationName == originStation
+        ? savedHome?.walkingMinutes ?? 0
+        : 0;
+    try {
+      final timetable = await vm.fetchLine2Timetable(weekTag);
+      final recommendation = calculateAppointmentLine2Departure(
+        timetable: timetable,
+        originStation: originStation,
+        destinationStation: destinationStation,
+        weekTag: weekTag,
+        serviceDayStart: serviceDayStart,
+        appointmentArrivalAt: arrivalAt,
+        originWalkingMinutes: originWalkingMinutes,
+        destinationWalkingMinutes: _destinationWalkingMinutes,
+        safetyBufferMinutes:
+            vm.appointmentDepartureSettings.safetyBufferMinutes,
+      );
+      if (!mounted || calculationVersion != _automaticCalculationVersion) {
+        return;
+      }
+      setState(() {
+        _loadingAutomaticDeparture = false;
+        _automaticRecommendation = recommendation;
+        _automaticUnavailableReason = recommendation == null
+            ? '조건에 맞는 직통 열차가 없어요. 지선·환승·지원되지 않는 역은 계산할 수 없습니다.'
+            : null;
+        _automaticScheduleLabel =
+            '${weekTag == 'DAY' ? '평일' : '토요일'} 시간표 · 운행 기준일 ${_formatDate(serviceDayStart)}';
+      });
+    } catch (error) {
+      finishUnavailable(
+        '시간표를 불러오거나 계산하지 못했어요.',
+        error: error,
+      );
+    }
+  }
 
   @override
   Widget build(BuildContext context) {
@@ -241,9 +385,7 @@ class _AppointmentDetailScreenState extends State<AppointmentDetailScreen> {
             _detailRow('장소', _appointment.place),
             _detailRow(
               '도착',
-              arrivalAt == null
-                  ? '날짜 또는 시각 정보 없음'
-                  : _formatDateTime(arrivalAt),
+              arrivalAt == null ? '날짜 또는 시각 정보 없음' : _formatDateTime(arrivalAt),
             ),
           ],
         ),
@@ -281,7 +423,7 @@ class _AppointmentDetailScreenState extends State<AppointmentDetailScreen> {
               ),
               const SizedBox(height: 4),
               const Text(
-                '역 선택만으로 이동 시간을 계산하지 않습니다.',
+                '시간표의 직통 열차만 계산하며 지선·환승은 지원하지 않아요.',
                 style: TextStyle(fontSize: 12, color: AppColors.subText),
               ),
               if (_loadingStations) ...[
@@ -308,8 +450,7 @@ class _AppointmentDetailScreenState extends State<AppointmentDetailScreen> {
                   '선택할 수 있는 2호선 역 정보가 없습니다.',
                   style: TextStyle(color: AppColors.subText, fontSize: 12),
                 ),
-              ]
-              else ...[
+              ] else ...[
                 const SizedBox(height: 10),
                 _stationField(
                   key: 'appointment-departure-station-field',
@@ -408,8 +549,7 @@ class _AppointmentDetailScreenState extends State<AppointmentDetailScreen> {
                   itemCount: stations.length,
                   itemBuilder: (context, index) {
                     final station = stations[index];
-                    final isHomeRecommendation =
-                        recommendedStation == station;
+                    final isHomeRecommendation = recommendedStation == station;
                     return InkWell(
                       key: Key(
                         isHomeRecommendation
@@ -506,6 +646,16 @@ class _AppointmentDetailScreenState extends State<AppointmentDetailScreen> {
     final travelTimeLabel = settings.expectedTravelMinutes == null
         ? '이동 시간 미입력'
         : '이동 ${settings.expectedTravelMinutes}분';
+    final recommendation = _automaticRecommendation;
+    final savedHome = vm.savedHome;
+    final savedHomeWalkingMinutes = recommendation != null &&
+            savedHome?.line2StationName ==
+                recommendation.originRecord.stationName
+        ? savedHome?.walkingMinutes
+        : null;
+    final originWalkingSummary = savedHomeWalkingMinutes != null
+        ? '출발역까지 도보 $savedHomeWalkingMinutes분 (내 집 설정)'
+        : '출발역까지 도보 미설정 (0분 적용)';
     return Container(
       key: const Key('appointment-departure-card'),
       padding: const EdgeInsets.all(14),
@@ -529,7 +679,7 @@ class _AppointmentDetailScreenState extends State<AppointmentDetailScreen> {
             const LinearProgressIndicator()
           else if (vm.appointmentLocalSettingsError != null) ...[
             const Text(
-              '출발 설정을 불러오지 못했어요.',
+              '출발 설정 또는 시간표 설정을 불러오지 못했어요.',
               style: TextStyle(color: Colors.white),
             ),
             TextButton(
@@ -538,27 +688,23 @@ class _AppointmentDetailScreenState extends State<AppointmentDetailScreen> {
                   : vm.loadAppointmentLocalSettings,
               child: const Text('다시 시도'),
             ),
-          ] else if (recommendedDeparture == null) ...[
+          ] else if (_loadingAutomaticDeparture) ...[
             const Text(
-              '출발 정보 입력 필요',
-              key: Key('departure-information-required'),
-              style: TextStyle(
-                color: Colors.white,
-                fontSize: 18,
-                fontWeight: FontWeight.w700,
-              ),
+              '시간표 기반 계산 중',
+              style: TextStyle(color: Colors.white70),
+            ),
+            const SizedBox(height: 8),
+            const LinearProgressIndicator(),
+          ] else if (recommendation != null) ...[
+            const Text(
+              '시간표 기반 직통 열차',
+              key: Key('timetable-departure-source'),
+              style: TextStyle(color: Colors.white70, fontSize: 12),
             ),
             const SizedBox(height: 4),
             Text(
-              arrivalAt == null
-                  ? '약속 날짜와 도착 시각을 확인해 주세요.'
-                  : '예상 이동 시간을 입력하면 계산할 수 있어요.',
-              style: const TextStyle(color: Colors.white70),
-            ),
-          ] else ...[
-            Text(
-              _formatTime(recommendedDeparture),
-              key: const Key('recommended-departure-time'),
+              _formatTime(recommendation.recommendedLeaveAt),
+              key: const Key('timetable-recommended-leave-time'),
               style: const TextStyle(
                 color: Colors.white,
                 fontSize: 32,
@@ -566,15 +712,109 @@ class _AppointmentDetailScreenState extends State<AppointmentDetailScreen> {
               ),
             ),
             Text(
-              _formatDate(recommendedDeparture),
-              key: const Key('recommended-departure-date'),
+              _formatDate(recommendation.recommendedLeaveAt),
               style: const TextStyle(color: Colors.white70, fontSize: 13),
+            ),
+            Text(
+              '열차 ${_formatDateTime(recommendation.trainDepartureAt)} 출발'
+              ' → ${_formatDateTime(recommendation.destinationArrivalAt)} 도착',
+              key: const Key('timetable-matched-train-times'),
+              style: const TextStyle(color: Colors.white, fontSize: 12),
+            ),
+            if (_automaticScheduleLabel != null)
+              Text(
+                _automaticScheduleLabel!,
+                style: const TextStyle(color: Colors.white70, fontSize: 12),
+              ),
+            Text(
+              '$originWalkingSummary'
+              ' · 승차 전 여유 ${recommendation.safetyBufferMinutes}분'
+              ' · 역에서 약속 장소까지 ${recommendation.destinationWalkingMinutes}분',
+              key: const Key('timetable-departure-buffer-summary'),
+              style: const TextStyle(color: Colors.white70, fontSize: 12),
             ),
             const SizedBox(height: 2),
             Text(
-              _countdownLabel(recommendedDeparture.difference(_now)),
-              key: const Key('departure-countdown'),
+              _countdownLabel(
+                recommendation.recommendedLeaveAt.difference(_now),
+              ),
+              key: const Key('timetable-departure-countdown'),
               style: const TextStyle(color: Colors.white),
+            ),
+          ] else ...[
+            const Text(
+              '시간표 기반 계산 불가',
+              key: Key('timetable-departure-unavailable'),
+              style: TextStyle(
+                color: Colors.white,
+                fontSize: 16,
+                fontWeight: FontWeight.w700,
+              ),
+            ),
+            Text(
+              _automaticUnavailableReason ?? '시간표 기반 결과를 확인할 수 없어요.',
+              style: const TextStyle(color: Colors.white70, fontSize: 13),
+            ),
+            if (_automaticCalculationError != null)
+              TextButton(
+                onPressed: _loadingAutomaticDeparture
+                    ? null
+                    : _calculateAutomaticDeparture,
+                style: TextButton.styleFrom(foregroundColor: Colors.white),
+                child: const Text('시간표 다시 확인'),
+              ),
+            const Divider(color: Colors.white24, height: 20),
+            const Text(
+              '수동 계산 (시간표 계산 불가 시 대안)',
+              key: Key('manual-departure-fallback'),
+              style: TextStyle(
+                color: Colors.white,
+                fontWeight: FontWeight.w700,
+              ),
+            ),
+            if (recommendedDeparture == null) ...[
+              const SizedBox(height: 4),
+              const Text(
+                '출발 정보 입력 필요',
+                key: Key('departure-information-required'),
+                style: TextStyle(
+                  color: Colors.white,
+                  fontSize: 16,
+                  fontWeight: FontWeight.w700,
+                ),
+              ),
+              Text(
+                arrivalAt == null
+                    ? '약속 날짜와 도착 시각을 확인해 주세요.'
+                    : '수동 이동 시간을 입력하면 별도로 계산할 수 있어요.',
+                style: const TextStyle(color: Colors.white70),
+              ),
+            ] else ...[
+              Text(
+                _formatTime(recommendedDeparture),
+                key: const Key('recommended-departure-time'),
+                style: const TextStyle(
+                  color: Colors.white,
+                  fontSize: 28,
+                  fontWeight: FontWeight.w800,
+                ),
+              ),
+              Text(
+                _formatDate(recommendedDeparture),
+                key: const Key('recommended-departure-date'),
+                style: const TextStyle(color: Colors.white70, fontSize: 13),
+              ),
+              const SizedBox(height: 2),
+              Text(
+                _countdownLabel(recommendedDeparture.difference(_now)),
+                key: const Key('departure-countdown'),
+                style: const TextStyle(color: Colors.white),
+              ),
+            ],
+            const SizedBox(height: 4),
+            const Text(
+              '수동 결과는 입력한 전체 이동 시간 기준이며, 시간표 결과와 별도입니다.',
+              style: TextStyle(color: Colors.white70, fontSize: 12),
             ),
           ],
           if (!vm.appointmentLocalSettingsLoading &&
@@ -584,10 +824,11 @@ class _AppointmentDetailScreenState extends State<AppointmentDetailScreen> {
               children: [
                 Expanded(
                   child: Text(
-                    '$travelTimeLabel + 안전 여유 ${settings.safetyBufferMinutes}분',
+                    recommendation == null
+                        ? '$travelTimeLabel + 안전 여유 ${settings.safetyBufferMinutes}분'
+                        : '수동 대안: $travelTimeLabel · 안전 여유 ${settings.safetyBufferMinutes}분',
                     key: const Key('departure-time-input-summary'),
-                    style:
-                        const TextStyle(color: Colors.white70, fontSize: 12),
+                    style: const TextStyle(color: Colors.white70, fontSize: 12),
                   ),
                 ),
                 TextButton.icon(
@@ -614,11 +855,36 @@ class _AppointmentDetailScreenState extends State<AppointmentDetailScreen> {
               style: const TextStyle(color: Colors.white70, fontSize: 12),
             ),
           ],
-          const SizedBox(height: 4),
-          const Text(
-            '이동 시간은 직접 입력한 값이며 역에서 자동 계산하지 않습니다.',
-            style: TextStyle(color: Colors.white70, fontSize: 12),
-          ),
+          if (!vm.appointmentLocalSettingsLoading &&
+              vm.appointmentLocalSettingsError == null) ...[
+            Align(
+              alignment: Alignment.centerLeft,
+              child: TextButton.icon(
+                key: const Key('edit-destination-walking-minutes'),
+                onPressed: _savingDestinationWalking
+                    ? null
+                    : _editDestinationWalkingMinutes,
+                style: TextButton.styleFrom(
+                  foregroundColor: Colors.white,
+                  padding: const EdgeInsets.symmetric(horizontal: 8),
+                ),
+                icon: const Icon(Icons.directions_walk, size: 16),
+                label: Text(
+                  '역→약속 장소 도보 $_destinationWalkingMinutes분 수정',
+                ),
+              ),
+            ),
+            if (_destinationWalkingError != null)
+              Text(
+                _destinationWalkingError!,
+                style: const TextStyle(color: Colors.white70, fontSize: 12),
+              ),
+            if (recommendation == null)
+              const Text(
+                '이동 시간은 직접 입력한 값이며 역에서 자동 계산하지 않습니다.',
+                style: TextStyle(color: Colors.white70, fontSize: 12),
+              ),
+          ],
         ],
       ),
     );
@@ -662,8 +928,7 @@ class _AppointmentDetailScreenState extends State<AppointmentDetailScreen> {
               if (!saved && mounted) {
                 ScaffoldMessenger.of(context).showSnackBar(
                   SnackBar(
-                    content:
-                        Text(vm.mutationError ?? '변경 사항을 저장하지 못했어요'),
+                    content: Text(vm.mutationError ?? '변경 사항을 저장하지 못했어요'),
                   ),
                 );
               } else if (saved && mounted) {
@@ -724,4 +989,70 @@ class _AppointmentDetailScreenState extends State<AppointmentDetailScreen> {
     }
     return '출발까지 $totalMinutes분';
   }
+}
+
+class _DestinationWalkingMinutesDialog extends StatefulWidget {
+  final int initialMinutes;
+
+  const _DestinationWalkingMinutesDialog({required this.initialMinutes});
+
+  @override
+  State<_DestinationWalkingMinutesDialog> createState() =>
+      _DestinationWalkingMinutesDialogState();
+}
+
+class _DestinationWalkingMinutesDialogState
+    extends State<_DestinationWalkingMinutesDialog> {
+  late final TextEditingController _controller;
+  String? _errorText;
+
+  @override
+  void initState() {
+    super.initState();
+    _controller = TextEditingController(
+      text: widget.initialMinutes.toString(),
+    );
+  }
+
+  @override
+  void dispose() {
+    _controller.dispose();
+    super.dispose();
+  }
+
+  void _save() {
+    final minutes = int.tryParse(_controller.text.trim());
+    if (minutes == null || minutes < 0) {
+      setState(() => _errorText = '0 이상의 분을 입력해 주세요.');
+      return;
+    }
+    Navigator.pop(context, minutes);
+  }
+
+  @override
+  Widget build(BuildContext context) => AlertDialog(
+        title: const Text('약속 장소까지 도보 시간'),
+        content: TextField(
+          key: const Key('destination-walking-minutes-field'),
+          controller: _controller,
+          autofocus: true,
+          keyboardType: TextInputType.number,
+          inputFormatters: [FilteringTextInputFormatter.digitsOnly],
+          decoration: InputDecoration(
+            labelText: '도착역에서 약속 장소까지 (분)',
+            helperText: '기본값은 0분입니다.',
+            errorText: _errorText,
+          ),
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.pop(context),
+            child: const Text('취소'),
+          ),
+          FilledButton(
+            onPressed: _save,
+            child: const Text('저장'),
+          ),
+        ],
+      );
 }

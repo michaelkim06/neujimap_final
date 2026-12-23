@@ -229,6 +229,19 @@ class ScheduleViewModel extends ChangeNotifier {
   Future<List<Line2TimetableRecord>> fetchLine2Timetable(String weekTag) =>
       _line2TimetableRepository.recordsFor(weekTag);
 
+  Future<int> loadAppointmentDestinationWalkingMinutes(String appointmentId) =>
+      _appointmentLocalSettingsStore
+          .loadDestinationWalkingMinutes(appointmentId);
+
+  Future<void> saveAppointmentDestinationWalkingMinutes(
+    String appointmentId,
+    int minutes,
+  ) =>
+      _appointmentLocalSettingsStore.saveDestinationWalkingMinutes(
+        appointmentId,
+        minutes,
+      );
+
   Future<Line2LastTrainRecommendation?> calculateLine2LastTrain({
     required String originStation,
     required String destinationStation,
