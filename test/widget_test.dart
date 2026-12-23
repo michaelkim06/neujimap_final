@@ -4,6 +4,8 @@ import 'package:provider/provider.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
 import 'package:neujimap_v2/screens/home_screen.dart';
+import 'package:neujimap_v2/screens/appointment_detail_screen.dart';
+import 'package:neujimap_v2/screens/appointment_tab.dart';
 import 'package:neujimap_v2/data/appointment_departure_calculator.dart';
 import 'package:neujimap_v2/data/appointment_local_settings.dart';
 import 'package:neujimap_v2/data/line2_timetable_parser.dart';
@@ -23,6 +25,7 @@ class FakeScheduleRepository implements ScheduleRepository {
   bool shouldFailMutation;
   int postCalls = 0;
   int patchCalls = 0;
+  int deleteCalls = 0;
 
   FakeScheduleRepository({
     List<Appointment>? appointments,
@@ -94,6 +97,13 @@ class FakeScheduleRepository implements ScheduleRepository {
     });
     storedAppointments[idx] = updated;
     return updated;
+  }
+
+  @override
+  Future<void> deleteAppointment(String id) async {
+    deleteCalls++;
+    if (shouldFailMutation) throw Exception('delete error');
+    storedAppointments.removeWhere((appointment) => appointment.id == id);
   }
 
   @override
@@ -728,7 +738,7 @@ void main() {
   });
 
   testWidgets(
-      'appointment list home card registers a home and opens its editor',
+      'appointment list home chip registers a home and opens its editor',
       (WidgetTester tester) async {
     tester.view.physicalSize = const Size(400, 800);
     tester.view.devicePixelRatio = 1.0;
@@ -757,10 +767,13 @@ void main() {
     await tester.pumpAndSettle();
 
     expect(vm.savedHome?.label, '우리 아파트');
-    expect(find.text('우리 아파트'), findsOneWidget);
-    await tester.tap(find.byKey(const Key('saved-home-edit-button')));
+    final homeChip = find.byKey(const Key('saved-home-edit-button'));
+    expect(
+      find.descendant(of: homeChip, matching: find.text('내 집 수정')),
+      findsOneWidget,
+    );
+    await tester.tap(homeChip);
     await tester.pumpAndSettle();
-    expect(find.text('내 집 수정'), findsOneWidget);
     expect(
       tester
           .widget<TextFormField>(
@@ -772,7 +785,7 @@ void main() {
     );
   });
 
-  testWidgets('appointment list home card shows the saved station and walking',
+  testWidgets('appointment list home chip does not expand into a home card',
       (WidgetTester tester) async {
     tester.view.physicalSize = const Size(400, 800);
     tester.view.devicePixelRatio = 1.0;
@@ -795,10 +808,109 @@ void main() {
     await tester.pumpWidget(NeujiMapApp(viewModel: vm));
     await tester.pumpAndSettle();
 
-    expect(find.byKey(const Key('saved-home-card')), findsOneWidget);
-    expect(find.text('우리 집'), findsOneWidget);
-    expect(find.text('출발역 · 도보 12분'), findsOneWidget);
-    expect(find.byKey(const Key('saved-home-edit-button')), findsOneWidget);
+    expect(find.byKey(const Key('saved-home-chip')), findsOneWidget);
+    expect(find.text('우리 집'), findsNothing);
+    expect(find.text('출발역 · 도보 12분'), findsNothing);
+    final homeChip = find.byKey(const Key('saved-home-edit-button'));
+    expect(homeChip, findsOneWidget);
+    expect(tester.getTopLeft(homeChip).dx, lessThan(32));
+  });
+
+  testWidgets(
+      'appointment deletion persists and returns to the list on success',
+      (WidgetTester tester) async {
+    tester.view.physicalSize = const Size(400, 800);
+    tester.view.devicePixelRatio = 1.0;
+    addTearDown(tester.view.reset);
+
+    final repository = FakeScheduleRepository(
+      appointments: [
+        FakeScheduleRepository._sampleAppointment().copyWith(prep: const []),
+      ],
+    );
+    final viewModel = ScheduleViewModel(
+      repository: repository,
+      line2TimetableRepository:
+          FakeLine2TimetableRepository(_line2TestRecords()),
+    );
+    addTearDown(viewModel.dispose);
+
+    await tester.pumpWidget(_appointmentDeletionTestApp(viewModel));
+    await tester.pumpAndSettle();
+    final appointmentRow = find.byKey(const Key('appointment-row-1'));
+    await tester.ensureVisible(appointmentRow);
+    await tester.tap(appointmentRow);
+    await _pumpDetail(tester);
+    expect(find.byKey(const Key('appointment-detail-summary')), findsOneWidget);
+    await tester.drag(
+      find.byKey(const Key('appointment-detail-summary')),
+      const Offset(0, -800),
+    );
+    await tester.pumpAndSettle();
+    final deleteButton = find.byKey(const Key('delete-appointment-button'));
+    await tester.tap(deleteButton);
+    await tester.pumpAndSettle();
+
+    expect(
+      find.byKey(const Key('confirm-delete-appointment')),
+      findsOneWidget,
+    );
+    await tester.tap(find.byKey(const Key('confirm-delete-appointment')));
+    await tester.pumpAndSettle();
+
+    expect(repository.deleteCalls, 1);
+    expect(repository.storedAppointments, isEmpty);
+    expect(viewModel.appointments, isEmpty);
+    expect(find.byKey(const Key('appointment-detail-summary')), findsNothing);
+    expect(find.byKey(const Key('no-upcoming-appointments')), findsOneWidget);
+  });
+
+  testWidgets('appointment deletion failure keeps detail and reports error',
+      (WidgetTester tester) async {
+    tester.view.physicalSize = const Size(400, 800);
+    tester.view.devicePixelRatio = 1.0;
+    addTearDown(tester.view.reset);
+
+    final repository = FakeScheduleRepository(
+      appointments: [
+        FakeScheduleRepository._sampleAppointment().copyWith(prep: const []),
+      ],
+      shouldFailMutation: true,
+    );
+    final viewModel = ScheduleViewModel(
+      repository: repository,
+      line2TimetableRepository:
+          FakeLine2TimetableRepository(_line2TestRecords()),
+    );
+    addTearDown(viewModel.dispose);
+
+    await tester.pumpWidget(_appointmentDeletionTestApp(viewModel));
+    await tester.pumpAndSettle();
+    final appointmentRow = find.byKey(const Key('appointment-row-1'));
+    await tester.ensureVisible(appointmentRow);
+    await tester.tap(appointmentRow);
+    await _pumpDetail(tester);
+    expect(find.text('약속 상세'), findsOneWidget);
+    await tester.drag(
+      find.byKey(const Key('appointment-detail-summary')),
+      const Offset(0, -800),
+    );
+    await tester.pumpAndSettle();
+    final deleteButton = find.byKey(const Key('delete-appointment-button'));
+    await tester.tap(deleteButton);
+    await tester.pumpAndSettle();
+    await tester.tap(find.byKey(const Key('confirm-delete-appointment')));
+    await tester.pumpAndSettle();
+
+    expect(repository.deleteCalls, 1);
+    expect(repository.storedAppointments, hasLength(1));
+    expect(viewModel.appointments, hasLength(1));
+    expect(find.text('약속 상세'), findsOneWidget);
+    expect(find.byKey(const Key('delete-appointment-error')), findsOneWidget);
+    expect(
+      find.text('약속을 삭제하지 못했어요. 다시 시도해 주세요.'),
+      findsOneWidget,
+    );
   });
 
   testWidgets('appointment form validates required fields', (tester) async {
@@ -1413,6 +1525,30 @@ Future<void> _pumpDetail(WidgetTester tester) async {
   await tester.pump();
   await tester.pump(const Duration(milliseconds: 300));
   await tester.pump();
+}
+
+Widget _appointmentDeletionTestApp(ScheduleViewModel viewModel) {
+  return ChangeNotifierProvider.value(
+    value: viewModel,
+    child: MaterialApp(
+      home: Builder(
+        builder: (context) => Scaffold(
+          body: AppointmentTab(
+            onAddAppointment: () {},
+            onOpenAppointment: (appointment) {
+              Navigator.of(context).push<void>(
+                MaterialPageRoute<void>(
+                  builder: (_) => AppointmentDetailScreen(
+                    appointment: appointment,
+                  ),
+                ),
+              );
+            },
+          ),
+        ),
+      ),
+    ),
+  );
 }
 
 Future<void> _openLastTrainTab(WidgetTester tester) async {

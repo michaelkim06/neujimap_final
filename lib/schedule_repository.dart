@@ -6,6 +6,7 @@ abstract interface class ScheduleRepository {
   Future<List<Appointment>> fetchAppointments({bool sample = false});
   Future<Appointment> createAppointment(Appointment appointment);
   Future<Appointment> patchAppointment(String id, Map<String, dynamic> fields);
+  Future<void> deleteAppointment(String id);
   Future<List<RouteOption>> fetchRoutes(String appointmentId, RouteSort sort);
   Future<LastTrain?> fetchLastTrain();
 }
@@ -27,6 +28,9 @@ class HttpScheduleRepository implements ScheduleRepository {
     Map<String, dynamic> fields,
   ) =>
       Api.patchAppointment(id, fields);
+
+  @override
+  Future<void> deleteAppointment(String id) => Api.deleteAppointment(id);
 
   @override
   Future<List<RouteOption>> fetchRoutes(String appointmentId, RouteSort sort) =>

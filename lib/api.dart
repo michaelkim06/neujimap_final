@@ -5,7 +5,7 @@ import 'package:http/http.dart' as http;
 
 import 'models.dart';
 
-/// 로컬 json-server 통신 클라이언트 (GET / POST / PATCH)
+/// 로컬 json-server 통신 클라이언트 (GET / POST / PATCH / DELETE)
 class Api {
   static const _override = String.fromEnvironment('API_BASE');
   static String? _resolvedAndroidBase;
@@ -81,7 +81,8 @@ class Api {
 
   /// GET /appointments (예시 둘러보기: GET /sampleAppointments)
   static Future<List<Appointment>> appointments({bool sample = false}) async {
-    final list = await _getList(sample ? '/sampleAppointments' : '/appointments');
+    final list =
+        await _getList(sample ? '/sampleAppointments' : '/appointments');
     return list
         .map((e) => Appointment.fromJson(e as Map<String, dynamic>))
         .toList();
@@ -126,13 +127,28 @@ class Api {
     );
   }
 
+  /// DELETE /appointments/:id — 기존 일정 삭제
+  static Future<void> deleteAppointment(String id) async {
+    final normalizedId = id.trim();
+    if (normalizedId.isEmpty) {
+      throw ArgumentError.value(id, 'id');
+    }
+    await _send(
+      'DELETE',
+      '/appointments/${Uri.encodeComponent(normalizedId)}',
+      okStatuses: const {200, 204},
+      delay: false,
+      execute: (uri) => http.delete(uri),
+    );
+  }
+
   /// GET /routes?appointmentId=1&_sort=durationMin — 정렬은 서버가 한다
   static Future<List<RouteOption>> routes(
     String appointmentId,
     RouteSort sort,
   ) async {
-    final list =
-        await _getList('/routes?appointmentId=$appointmentId&_sort=${sort.field}');
+    final list = await _getList(
+        '/routes?appointmentId=$appointmentId&_sort=${sort.field}');
     return list
         .map((e) => RouteOption.fromJson(e as Map<String, dynamic>))
         .toList();

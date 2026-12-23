@@ -69,6 +69,9 @@ class _EmptyScheduleRepository implements ScheduleRepository {
     Map<String, dynamic> fields,
   ) =>
       throw UnimplementedError();
+
+  @override
+  Future<void> deleteAppointment(String id) => throw UnimplementedError();
 }
 
 void main() {

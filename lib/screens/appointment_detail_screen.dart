@@ -41,6 +41,7 @@ class _AppointmentDetailScreenState extends State<AppointmentDetailScreen> {
   bool _savingStations = false;
   bool _loadingAutomaticDeparture = true;
   bool _savingDestinationWalking = false;
+  bool _deletingAppointment = false;
   bool _stationsDirty = false;
   Object? _stationLoadError;
   String? _stationErrorMessage;
@@ -50,6 +51,7 @@ class _AppointmentDetailScreenState extends State<AppointmentDetailScreen> {
   AppointmentLine2DepartureRecommendation? _automaticRecommendation;
   int _destinationWalkingMinutes = 0;
   String? _destinationWalkingError;
+  String? _deleteErrorMessage;
   int _automaticCalculationVersion = 0;
 
   @override
@@ -306,6 +308,43 @@ class _AppointmentDetailScreenState extends State<AppointmentDetailScreen> {
     }
   }
 
+  Future<void> _confirmDeleteAppointment(ScheduleViewModel vm) async {
+    final confirmed = await showDialog<bool>(
+      context: context,
+      builder: (context) => AlertDialog(
+        title: const Text('약속 삭제'),
+        content: Text('"${_appointment.title}" 약속을 삭제할까요?'),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.pop(context, false),
+            child: const Text('취소'),
+          ),
+          FilledButton(
+            key: const Key('confirm-delete-appointment'),
+            onPressed: () => Navigator.pop(context, true),
+            child: const Text('삭제'),
+          ),
+        ],
+      ),
+    );
+    if (confirmed != true || !mounted) return;
+
+    setState(() {
+      _deletingAppointment = true;
+      _deleteErrorMessage = null;
+    });
+    final deleted = await vm.deleteAppointment(_appointment.id);
+    if (!mounted) return;
+    if (!deleted) {
+      setState(() {
+        _deletingAppointment = false;
+        _deleteErrorMessage = vm.mutationError ?? '약속을 삭제하지 못했어요.';
+      });
+      return;
+    }
+    Navigator.of(context).pop();
+  }
+
   @override
   Widget build(BuildContext context) {
     final vm = context.watch<ScheduleViewModel>();
@@ -317,53 +356,86 @@ class _AppointmentDetailScreenState extends State<AppointmentDetailScreen> {
       safetyBufferMinutes: settings.safetyBufferMinutes,
     );
 
-    return Scaffold(
-      appBar: AppBar(
-        backgroundColor: Colors.white,
-        surfaceTintColor: Colors.white,
-        titleSpacing: 0,
-        title: const Row(
-          children: [
-            Hero(
-              tag: neujimapBrandHeroTag,
-              child: Icon(Icons.train, color: AppColors.night, size: 24),
-            ),
-            SizedBox(width: 8),
-            Text('약속 상세'),
-          ],
-        ),
-      ),
-      body: Center(
-        child: ConstrainedBox(
-          constraints: const BoxConstraints(maxWidth: 720),
-          child: ListView(
-            padding: const EdgeInsets.fromLTRB(Gap.screen, 12, Gap.screen, 24),
+    return PopScope(
+      canPop: !_deletingAppointment,
+      child: Scaffold(
+        appBar: AppBar(
+          backgroundColor: Colors.white,
+          surfaceTintColor: Colors.white,
+          titleSpacing: 0,
+          title: const Row(
             children: [
-              _appointmentSummary(arrivalAt),
-              const SizedBox(height: 12),
-              _stationSelection(),
-              const SizedBox(height: 12),
-              _departureCard(
-                vm: vm,
-                arrivalAt: arrivalAt,
-                recommendedDeparture: recommendedDeparture,
+              Hero(
+                tag: neujimapBrandHeroTag,
+                child: Icon(Icons.train, color: AppColors.night, size: 24),
               ),
-              if (_appointment.prep.isNotEmpty) ...[
+              SizedBox(width: 8),
+              Text('약속 상세'),
+            ],
+          ),
+        ),
+        body: Center(
+          child: ConstrainedBox(
+            constraints: const BoxConstraints(maxWidth: 720),
+            child: ListView(
+              padding:
+                  const EdgeInsets.fromLTRB(Gap.screen, 12, Gap.screen, 24),
+              children: [
+                _appointmentSummary(arrivalAt),
                 const SizedBox(height: 12),
-                _prepTimeline(vm),
-              ],
-              if (widget.onOpenDemoRoutes != null) ...[
-                const SizedBox(height: 4),
-                Align(
-                  alignment: Alignment.centerRight,
-                  child: TextButton.icon(
-                    onPressed: () => widget.onOpenDemoRoutes!(_appointment),
-                    icon: const Icon(Icons.route_outlined, size: 18),
-                    label: const Text('데모 경로 보기'),
+                _stationSelection(),
+                const SizedBox(height: 12),
+                _departureCard(
+                  vm: vm,
+                  arrivalAt: arrivalAt,
+                  recommendedDeparture: recommendedDeparture,
+                ),
+                if (_appointment.prep.isNotEmpty) ...[
+                  const SizedBox(height: 12),
+                  _prepTimeline(vm),
+                ],
+                if (widget.onOpenDemoRoutes != null) ...[
+                  const SizedBox(height: 4),
+                  Align(
+                    alignment: Alignment.centerRight,
+                    child: TextButton.icon(
+                      onPressed: () => widget.onOpenDemoRoutes!(_appointment),
+                      icon: const Icon(Icons.route_outlined, size: 18),
+                      label: const Text('데모 경로 보기'),
+                    ),
+                  ),
+                ],
+                const SizedBox(height: 12),
+                OutlinedButton.icon(
+                  key: const Key('delete-appointment-button'),
+                  onPressed: _deletingAppointment || vm.isSaving
+                      ? null
+                      : () => _confirmDeleteAppointment(vm),
+                  style: OutlinedButton.styleFrom(
+                    foregroundColor: Theme.of(context).colorScheme.error,
+                  ),
+                  icon: _deletingAppointment
+                      ? const SizedBox.square(
+                          dimension: 18,
+                          child: CircularProgressIndicator(strokeWidth: 2),
+                        )
+                      : const Icon(Icons.delete_outline),
+                  label: Text(
+                    _deletingAppointment ? '삭제 중…' : '약속 삭제',
                   ),
                 ),
+                if (_deleteErrorMessage != null) ...[
+                  const SizedBox(height: 8),
+                  Text(
+                    _deleteErrorMessage!,
+                    key: const Key('delete-appointment-error'),
+                    style:
+                        TextStyle(color: Theme.of(context).colorScheme.error),
+                    textAlign: TextAlign.center,
+                  ),
+                ],
               ],
-            ],
+            ),
           ),
         ),
       ),

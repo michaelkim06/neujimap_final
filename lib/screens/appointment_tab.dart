@@ -72,8 +72,8 @@ class AppointmentTab extends StatelessWidget {
     return ListView(
       padding: const EdgeInsets.fromLTRB(Gap.screen, 16, Gap.screen, 24),
       children: [
-        _savedHomeCard(context, vm),
-        const SizedBox(height: 16),
+        _savedHomeChip(context, vm),
+        const SizedBox(height: 12),
         Row(
           children: [
             const Text(
@@ -153,53 +153,32 @@ class AppointmentTab extends StatelessWidget {
     );
   }
 
-  Widget _savedHomeCard(BuildContext context, ScheduleViewModel vm) {
+  Widget _savedHomeChip(BuildContext context, ScheduleViewModel vm) {
     final home = vm.savedHome;
-    return Container(
-      key: const Key('saved-home-card'),
-      padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 12),
-      decoration: cardBox(),
-      child: Row(
+    return Align(
+      key: const Key('saved-home-chip'),
+      alignment: Alignment.centerLeft,
+      child: Wrap(
+        crossAxisAlignment: WrapCrossAlignment.center,
+        spacing: 4,
         children: [
-          const Icon(Icons.home_outlined, color: AppColors.primary),
-          const SizedBox(width: 10),
-          Expanded(
-            child: vm.appointmentLocalSettingsLoading
-                ? const Text('내 집 정보를 불러오는 중')
-                : vm.appointmentLocalSettingsError != null
-                    ? const Text('내 집 정보를 불러오지 못했어요')
-                    : home == null
-                        ? const Text(
-                            '내 집을 등록하면 2호선 출발역을 추천해요.',
-                            maxLines: 2,
-                            overflow: TextOverflow.ellipsis,
-                          )
-                        : Column(
-                            crossAxisAlignment: CrossAxisAlignment.start,
-                            children: [
-                              Text(
-                                home.label,
-                                key: const Key('saved-home-label'),
-                                maxLines: 1,
-                                overflow: TextOverflow.ellipsis,
-                                style: const TextStyle(
-                                  fontWeight: FontWeight.w700,
-                                ),
-                              ),
-                              const SizedBox(height: 2),
-                              Text(
-                                '${home.line2StationName ?? '2호선 역 미설정'} · '
-                                '${home.walkingMinutes == null ? '걷기 시간 미설정' : '도보 ${home.walkingMinutes}분'}',
-                                key: const Key('saved-home-station-and-walk'),
-                                maxLines: 1,
-                                overflow: TextOverflow.ellipsis,
-                                style: const TextStyle(
-                                  color: AppColors.subText,
-                                  fontSize: 12,
-                                ),
-                              ),
-                            ],
-                          ),
+          ActionChip(
+            key: Key(home == null
+                ? 'saved-home-register-button'
+                : 'saved-home-edit-button'),
+            avatar: Icon(
+              home == null ? Icons.add_home_outlined : Icons.home_outlined,
+              size: 18,
+            ),
+            label: Text(home == null ? '내 집 등록' : '내 집 수정'),
+            onPressed: vm.appointmentLocalSettingsLoading ||
+                    vm.appointmentLocalSettingsSaving ||
+                    vm.appointmentLocalSettingsError != null
+                ? null
+                : () => showDialog<void>(
+                      context: context,
+                      builder: (_) => const SavedHomeProfileDialog(),
+                    ),
           ),
           if (vm.appointmentLocalSettingsError != null)
             TextButton(
@@ -208,21 +187,6 @@ class AppointmentTab extends StatelessWidget {
                   ? null
                   : vm.loadAppointmentLocalSettings,
               child: const Text('다시 시도'),
-            )
-          else
-            TextButton.icon(
-              key: Key(home == null
-                  ? 'saved-home-register-button'
-                  : 'saved-home-edit-button'),
-              onPressed: vm.appointmentLocalSettingsLoading ||
-                      vm.appointmentLocalSettingsSaving
-                  ? null
-                  : () => showDialog<void>(
-                        context: context,
-                        builder: (_) => const SavedHomeProfileDialog(),
-                      ),
-              icon: Icon(home == null ? Icons.add : Icons.edit_outlined),
-              label: Text(home == null ? '내 집 등록' : '수정'),
             ),
         ],
       ),

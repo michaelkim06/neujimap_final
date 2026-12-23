@@ -314,6 +314,31 @@ class ScheduleViewModel extends ChangeNotifier {
     }
   }
 
+  Future<bool> deleteAppointment(String id) async {
+    if (_sample) {
+      _mutationError = '예시 약속은 서버에 저장된 일정이 아니므로 삭제할 수 없어요.';
+      notifyListeners();
+      return false;
+    }
+    _isSaving = true;
+    _mutationError = null;
+    notifyListeners();
+    try {
+      await _repo.deleteAppointment(id);
+      _appointments = _appointments.where((item) => item.id != id).toList();
+      _appointmentsFuture = Future.value(List.unmodifiable(_appointments));
+      _chosenRoute = null;
+      return true;
+    } catch (error) {
+      _mutationError = '약속을 삭제하지 못했어요. 다시 시도해 주세요.';
+      debugPrint('deleteAppointment error: $error');
+      return false;
+    } finally {
+      _isSaving = false;
+      notifyListeners();
+    }
+  }
+
   /// PATCH /appointments/:id — 준비 단계 체크 상태 저장
   Future<bool> togglePrepStep(
     Appointment appointment,
