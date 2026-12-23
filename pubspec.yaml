@@ -16,6 +16,7 @@ dependencies:
   shared_preferences: ^2.5.6
   timezone: ^0.10.0
   world_holidays: 2.2.1
+  flutter_tts: ^4.2.5
 
 dev_dependencies:
   flutter_test:
