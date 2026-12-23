@@ -7,7 +7,6 @@ import '../theme.dart';
 import 'appointment_tab.dart';
 import 'dark_pattern_comparison_screen.dart';
 import 'last_train_tab.dart';
-import 'origin_sheet.dart';
 import 'route_list.dart';
 import 'appointment_form_dialog.dart';
 
@@ -41,13 +40,6 @@ class _HomeScreenState extends State<HomeScreen>
 
   Mode get _mode => Mode.values[_tab.index];
   bool get _disableAnimations => MediaQuery.disableAnimationsOf(context);
-
-  Future<void> _editOrigin(ScheduleViewModel vm) async {
-    final r = await showOriginSheet(context, vm.originLabel);
-    if (r != null) {
-      vm.setOrigin(r);
-    }
-  }
 
   Future<void> _openRoutes(Appointment a) async {
     final disableAnimations = _disableAnimations;
@@ -108,14 +100,8 @@ class _HomeScreenState extends State<HomeScreen>
     );
   }
 
-  AppointmentTab _appointmentTab(
-    ScheduleViewModel vm, {
-    required bool wide,
-  }) =>
-      AppointmentTab(
-        onEditOrigin: () => _editOrigin(vm),
-        onOpenRoutes: wide ? null : _openRoutes,
-      );
+  AppointmentTab _appointmentTab() =>
+      AppointmentTab(onOpenDemoRoutes: _openRoutes);
 
   DarkPatternComparisonScreen _darkPatternScreen() =>
       DarkPatternComparisonScreen(
@@ -135,7 +121,7 @@ class _HomeScreenState extends State<HomeScreen>
         child: LayoutBuilder(
           // 적응형 레이아웃 — 중단점 600
           builder: (context, box) =>
-              box.maxWidth >= 600 ? _wideLayout(vm) : _phoneLayout(vm),
+              box.maxWidth >= 600 ? _wideLayout() : _phoneLayout(vm),
         ),
       ),
     );
@@ -181,7 +167,7 @@ class _HomeScreenState extends State<HomeScreen>
                 ? const NeverScrollableScrollPhysics()
                 : null,
             children: [
-              _appointmentTab(vm, wide: false),
+              _appointmentTab(),
               const LastTrainTab(),
               _darkPatternScreen(),
             ],
@@ -224,7 +210,7 @@ class _HomeScreenState extends State<HomeScreen>
   }
 
   // ───────── 넓은 화면 (S6) ─────────
-  Widget _wideLayout(ScheduleViewModel vm) {
+  Widget _wideLayout() {
     return Row(
       children: [
         // ① 모드 내비 — 폰의 SegmentedButton → 넓은 화면에서는 NavigationRail (P04)
@@ -270,7 +256,7 @@ class _HomeScreenState extends State<HomeScreen>
             ),
             child: KeyedSubtree(
               key: ValueKey(_mode),
-              child: _wideModeContent(vm),
+              child: _wideModeContent(),
             ),
           ),
         ),
@@ -278,14 +264,13 @@ class _HomeScreenState extends State<HomeScreen>
     );
   }
 
-  Widget _wideModeContent(ScheduleViewModel vm) {
+  Widget _wideModeContent() {
     if (_mode == Mode.appointment) {
-      return Row(
-        children: [
-          SizedBox(width: 420, child: _appointmentTab(vm, wide: true)),
-          const VerticalDivider(width: 1),
-          Expanded(child: _routePane(vm)),
-        ],
+      return Center(
+        child: ConstrainedBox(
+          constraints: const BoxConstraints(maxWidth: 720),
+          child: _appointmentTab(),
+        ),
       );
     }
 
@@ -299,32 +284,4 @@ class _HomeScreenState extends State<HomeScreen>
     );
   }
 
-  Widget _routePane(ScheduleViewModel vm) {
-    return FutureBuilder<List<Appointment>>(
-      future: vm.appointmentsFuture,
-      builder: (context, snap) {
-        final list = snap.data;
-        if (list == null || list.isEmpty) return const SizedBox.shrink();
-        final current = list.first;
-        return RouteListPane(
-          appointmentId: current.id,
-          selectedId: vm.chosenRoute?.id,
-          onConfirmed: (r) async {
-            final messenger = ScaffoldMessenger.of(context);
-            final ok = await vm.selectRoute(current, r);
-            if (!context.mounted) return;
-            messenger.showSnackBar(
-              SnackBar(
-                content: Text(
-                  ok
-                      ? '${r.departAt} 출발 경로로 바꿨어요'
-                      : (vm.mutationError ?? '경로 변경을 저장하지 못했어요'),
-                ),
-              ),
-            );
-          },
-        );
-      },
-    );
-  }
 }

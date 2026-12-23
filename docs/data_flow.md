@@ -60,13 +60,32 @@ flowchart TB
     VM --> Updated
   end
 
+  subgraph DEPARTURE["약속 권장 출발 시각"]
+    DepartureTab["AppointmentTab"]
+    DepartureUser["사용자 입력: 예상 이동 시간·안전 여유·선택 출발명"]
+    DepartureDialog["AppointmentDepartureSettingsDialog"]
+    HomeDialog["SavedHomeProfileDialog"]
+    LocalStore["SharedPreferencesAppointmentSettingsStore"]
+    Preferences["기기 로컬 SharedPreferences"]
+    DepartureCalc["약속 일시 - 이동 시간 - 안전 여유"]
+    DepartureResult["권장 출발 시각·실시간 카운트다운"]
+    Missing["출발 정보 입력 필요"]
+
+    DepartureUser --> DepartureDialog
+    DepartureDialog --> VM
+    HomeDialog --> VM
+    VM --> LocalStore --> Preferences
+    VM -->|약속·로컬 설정 상태| DepartureTab
+    DepartureTab -->|약속 일시와 입력 시간| DepartureCalc
+    DepartureCalc -->|필수 정보 있음| DepartureResult --> DepartureTab
+    DepartureCalc -->|약속 일시 또는 이동 시간 없음| Missing --> DepartureTab
+  end
+
   subgraph ROUTES["출발지와 무관한 데모 경로"]
-    Origin["출발지 설정: 주소 목록 GET"]
-    OriginState["Provider 출발지 상태: 표시 전용"]
+    DemoEntry["약속 화면의 데모 경로 보기"]
     RouteUI["경로 선택 화면"]
 
-    Origin -->|GET /addresses| Api
-    Origin -->|선택 결과| OriginState
+    DemoEntry --> RouteUI
     RouteUI --> VM
     VM -->|GET /routes?appointmentId=...&_sort=...| Api
     Server -->|데모 경로 응답| RouteUI
@@ -81,6 +100,7 @@ flowchart TB
 - **계산 결과:** 사용자가 출발역과 도착역, 걷는 시간을 선택하면 계산기는 같은 Line 2 열차 운행 정보로 목적지 도착이 확인되는 직통 열차만 살핀다. 현재 시각에서 걷는 시간과 5분 안전 여유를 고려할 수 있는 가장 늦은 열차를 고르고, 열차 출발·목적지 도착·권장 출발 시각을 표시한다. 자정 이후 시각은 운행 기준 날짜의 시간 오프셋으로 유지한다.
 - **선택적 알람:** 결과 카드에서 알람을 켜면 권장 출발 시각을 Android 로컬 알림으로 예약한다. Android 알림 및 정확한 알람 권한이 필요하고, 지난 시각이나 지원되지 않는 플랫폼에서는 예약되지 않는다.
 - **약속 생성:** 입력 폼이 필수 항목을 검증한 후 `ScheduleViewModel` → `HttpScheduleRepository` → `Api` 순서로 `POST /appointments`를 보낸다. 서버 응답은 Provider의 약속 목록 상태에 반영된다.
-- **데모 경로:** 출발지 주소는 Provider에 표시용으로만 저장된다. 경로 화면은 `GET /routes`로 json-server의 고정 데모 자료를 조회하며, 요청에는 약속 ID와 정렬 기준만 포함되고 출발지는 전달되지 않는다. 경로 선택 변경은 약속에 PATCH로 저장될 수 있지만, 실제 길찾기나 출발지 기반 경로 계산을 의미하지 않는다.
+- **약속 출발 시각:** 사용자가 예상 이동 시간과 안전 여유(기본 5분)를 입력하고, 선택적으로 출발지 표시명과 내 집 이름·주소를 저장한다. 설정과 내 집 정보는 기기의 SharedPreferences에만 저장된다. 계산은 약속의 실제 날짜·도착 시각에서 이동 시간과 안전 여유를 뺀다. 내 집 주소나 데모 경로로 이동 시간을 추정하지 않으며, 약속 일시 또는 이동 시간이 없으면 계산하지 않는다.
+- **데모 경로:** 경로 화면은 `GET /routes`로 json-server의 고정 데모 자료를 조회하며, 요청에는 약속 ID와 정렬 기준만 포함된다. 경로 선택 변경은 약속에 PATCH로 저장될 수 있지만, 실제 길찾기나 약속 출발 시각 계산을 의미하지 않는다.
 
 이 흐름에는 GPS, 지도 서비스, 실시간 지하철 API 또는 AI 음성 기능이 포함되지 않는다.

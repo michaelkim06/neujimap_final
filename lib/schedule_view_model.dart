@@ -1,5 +1,8 @@
+import 'dart:async';
+
 import 'package:flutter/foundation.dart';
 
+import 'data/appointment_local_settings.dart';
 import 'data/departure_alarm_service.dart';
 import 'data/line2_last_train_calculator.dart';
 import 'data/line2_timetable_parser.dart';
@@ -12,18 +15,23 @@ class ScheduleViewModel extends ChangeNotifier {
   final ScheduleRepository _repo;
   final Line2TimetableRepository _line2TimetableRepository;
   final DepartureAlarmService _departureAlarmService;
+  final AppointmentLocalSettingsStore _appointmentLocalSettingsStore;
 
   ScheduleViewModel({
     ScheduleRepository? repository,
     Line2TimetableRepository? line2TimetableRepository,
     DepartureAlarmService? departureAlarmService,
+    AppointmentLocalSettingsStore? appointmentLocalSettingsStore,
   })  : _repo = repository ?? const HttpScheduleRepository(),
         _line2TimetableRepository =
             line2TimetableRepository ?? AssetLine2TimetableRepository(),
         _departureAlarmService =
-            departureAlarmService ?? AndroidLocalDepartureAlarmService() {
+            departureAlarmService ?? AndroidLocalDepartureAlarmService(),
+        _appointmentLocalSettingsStore = appointmentLocalSettingsStore ??
+            SharedPreferencesAppointmentSettingsStore() {
     _appointmentsFuture = _track(_loadAppointments(sample: false));
     _lastTrainFuture = _track(_repo.fetchLastTrain());
+    unawaited(loadAppointmentLocalSettings());
   }
 
   /// FutureBuilder가 아직 붙지 않았거나 다른 탭에 있을 때 미처리 예외가 터지지 않게 표시만 한다.
@@ -37,8 +45,14 @@ class ScheduleViewModel extends ChangeNotifier {
   RouteOption? _chosenRoute;
   bool _sample = false;
   bool _isSaving = false;
+  bool _appointmentLocalSettingsLoading = true;
+  bool _appointmentLocalSettingsSaving = false;
   bool _lastTrainAlarmOn = false;
   String? _mutationError;
+  Object? _appointmentLocalSettingsError;
+  SavedHomeProfile? _savedHome;
+  AppointmentDepartureSettings _appointmentDepartureSettings =
+      const AppointmentDepartureSettings();
   List<Appointment> _appointments = [];
 
   late Future<List<Appointment>> _appointmentsFuture;
@@ -49,12 +63,129 @@ class ScheduleViewModel extends ChangeNotifier {
   RouteOption? get chosenRoute => _chosenRoute;
   bool get isSample => _sample;
   bool get isSaving => _isSaving;
+  bool get appointmentLocalSettingsLoading => _appointmentLocalSettingsLoading;
+  bool get appointmentLocalSettingsSaving => _appointmentLocalSettingsSaving;
   bool get lastTrainAlarmOn => _lastTrainAlarmOn;
   String? get mutationError => _mutationError;
+  Object? get appointmentLocalSettingsError => _appointmentLocalSettingsError;
+  SavedHomeProfile? get savedHome => _savedHome;
+  AppointmentDepartureSettings get appointmentDepartureSettings =>
+      _appointmentDepartureSettings;
   List<Appointment> get appointments => List.unmodifiable(_appointments);
 
   Future<List<Appointment>> get appointmentsFuture => _appointmentsFuture;
   Future<LastTrain?> get lastTrainFuture => _lastTrainFuture;
+
+  Future<void> loadAppointmentLocalSettings() async {
+    _appointmentLocalSettingsLoading = true;
+    _appointmentLocalSettingsError = null;
+    notifyListeners();
+    try {
+      final savedHome = await _appointmentLocalSettingsStore.loadSavedHome();
+      final departureSettings =
+          await _appointmentLocalSettingsStore.loadDepartureSettings();
+      _savedHome = savedHome;
+      _appointmentDepartureSettings = departureSettings;
+    } catch (error) {
+      _appointmentLocalSettingsError = error;
+    } finally {
+      _appointmentLocalSettingsLoading = false;
+      notifyListeners();
+    }
+  }
+
+  Future<void> saveAppointmentDepartureSettings(
+    AppointmentDepartureSettings settings,
+  ) async {
+    _appointmentLocalSettingsSaving = true;
+    _appointmentLocalSettingsError = null;
+    notifyListeners();
+    try {
+      await _appointmentLocalSettingsStore.saveDepartureSettings(settings);
+      _appointmentDepartureSettings = settings;
+    } catch (error) {
+      _appointmentLocalSettingsError = error;
+      rethrow;
+    } finally {
+      _appointmentLocalSettingsSaving = false;
+      notifyListeners();
+    }
+  }
+
+  Future<void> saveHomeProfile(SavedHomeProfile home) async {
+    _appointmentLocalSettingsSaving = true;
+    _appointmentLocalSettingsError = null;
+    notifyListeners();
+    try {
+      final previousHome = _savedHome;
+      await _appointmentLocalSettingsStore.saveSavedHome(home);
+      _savedHome = home;
+      if (previousHome != null &&
+          _appointmentDepartureSettings.originLabel == previousHome.label) {
+        final updatedSettings = AppointmentDepartureSettings(
+          originLabel: home.label,
+          expectedTravelMinutes:
+              _appointmentDepartureSettings.expectedTravelMinutes,
+          safetyBufferMinutes:
+              _appointmentDepartureSettings.safetyBufferMinutes,
+        );
+        await _appointmentLocalSettingsStore
+            .saveDepartureSettings(updatedSettings);
+        _appointmentDepartureSettings = updatedSettings;
+      }
+    } catch (error) {
+      _appointmentLocalSettingsError = error;
+      rethrow;
+    } finally {
+      _appointmentLocalSettingsSaving = false;
+      notifyListeners();
+    }
+  }
+
+  Future<void> deleteSavedHome() async {
+    _appointmentLocalSettingsSaving = true;
+    _appointmentLocalSettingsError = null;
+    notifyListeners();
+    try {
+      final deletedHome = _savedHome;
+      await _appointmentLocalSettingsStore.deleteSavedHome();
+      _savedHome = null;
+      if (deletedHome != null &&
+          _appointmentDepartureSettings.originLabel == deletedHome.label) {
+        final updatedSettings = AppointmentDepartureSettings(
+          expectedTravelMinutes:
+              _appointmentDepartureSettings.expectedTravelMinutes,
+          safetyBufferMinutes:
+              _appointmentDepartureSettings.safetyBufferMinutes,
+        );
+        await _appointmentLocalSettingsStore
+            .saveDepartureSettings(updatedSettings);
+        _appointmentDepartureSettings = updatedSettings;
+      }
+    } catch (error) {
+      _appointmentLocalSettingsError = error;
+      rethrow;
+    } finally {
+      _appointmentLocalSettingsSaving = false;
+      notifyListeners();
+    }
+  }
+
+  Future<void> selectSavedHome() async {
+    final home = _savedHome;
+    if (home == null) {
+      throw StateError('No saved home is available.');
+    }
+    await saveAppointmentDepartureSettings(
+      AppointmentDepartureSettings(
+        originLabel: home.label,
+        expectedTravelMinutes:
+            _appointmentDepartureSettings.expectedTravelMinutes,
+        safetyBufferMinutes:
+            _appointmentDepartureSettings.safetyBufferMinutes,
+      ),
+    );
+  }
 
   Future<List<Appointment>> _loadAppointments({required bool sample}) async {
     final list = await _repo.fetchAppointments(sample: sample);

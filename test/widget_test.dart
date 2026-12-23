@@ -1,8 +1,10 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:provider/provider.dart';
+import 'package:shared_preferences/shared_preferences.dart';
 
 import 'package:neujimap_v2/screens/home_screen.dart';
+import 'package:neujimap_v2/data/appointment_local_settings.dart';
 import 'package:neujimap_v2/data/line2_timetable_parser.dart';
 import 'package:neujimap_v2/data/line2_timetable_repository.dart';
 import 'package:neujimap_v2/data/departure_alarm_service.dart';
@@ -165,6 +167,9 @@ class FakeDepartureAlarmService implements DepartureAlarmService {
 }
 
 void main() {
+  TestWidgetsFlutterBinding.ensureInitialized();
+  setUp(() => SharedPreferences.setMockInitialValues({}));
+
   testWidgets('NeujiMapApp renders shared Provider appointment and Line 2 form',
       (WidgetTester tester) async {
     tester.view.physicalSize = const Size(400, 800);
@@ -179,6 +184,9 @@ void main() {
 
     expect(find.text('늦지맵'), findsOneWidget);
     expect(find.text('강남역 저녁 약속'), findsOneWidget);
+    expect(find.text('출발 정보 입력 필요'), findsOneWidget);
+    expect(find.text('18:12'), findsNothing);
+    expect(find.textContaining('44분'), findsNothing);
 
     // Switch to Last Train tab sharing the same ScheduleViewModel.
     await tester.tap(find.text('막차 모드'));
@@ -190,6 +198,68 @@ void main() {
     expect(find.textContaining('운행 기준 날짜:'), findsOneWidget);
     expect(find.byType(DropdownButtonFormField<String>), findsNothing);
     expect(find.text('DAY · 평일 (원본 코드)'), findsNothing);
+  });
+
+  testWidgets('appointment departure uses arrival and entered travel minutes',
+      (WidgetTester tester) async {
+    tester.view.physicalSize = const Size(400, 800);
+    tester.view.devicePixelRatio = 1.0;
+    addTearDown(tester.view.reset);
+
+    final arrival = DateTime.now().add(const Duration(hours: 3));
+    final arrivalAt = DateTime(
+      arrival.year,
+      arrival.month,
+      arrival.day,
+      arrival.hour,
+      arrival.minute,
+    );
+    final appointment = Appointment(
+      id: '1',
+      title: '시간 계산 약속',
+      arriveDate: '${arrivalAt.year.toString().padLeft(4, '0')}-'
+          '${arrivalAt.month.toString().padLeft(2, '0')}-'
+          '${arrivalAt.day.toString().padLeft(2, '0')}',
+      arriveAt: '${arrivalAt.hour.toString().padLeft(2, '0')}:'
+          '${arrivalAt.minute.toString().padLeft(2, '0')}',
+      place: '약속 장소',
+      leaveInMin: 1,
+      leaveAt: '18:12',
+      etaAt: '19:00',
+      slackMin: 1,
+      progress: 0.1,
+      recommended:
+          const RouteSummary(durationMin: 44, transfers: 2, walkMin: 8),
+      prep: const [],
+    );
+    final settingsStore = SharedPreferencesAppointmentSettingsStore();
+    await settingsStore.saveDepartureSettings(
+      const AppointmentDepartureSettings(
+        originLabel: '학교',
+        expectedTravelMinutes: 30,
+        safetyBufferMinutes: 5,
+      ),
+    );
+    final viewModel = ScheduleViewModel(
+      repository: FakeScheduleRepository(appointments: [appointment]),
+      appointmentLocalSettingsStore: settingsStore,
+    );
+    addTearDown(viewModel.dispose);
+
+    await tester.pumpWidget(NeujiMapApp(viewModel: viewModel));
+    await tester.pumpAndSettle();
+
+    final expectedDeparture = arrivalAt.subtract(const Duration(minutes: 35));
+    final expectedText = '${expectedDeparture.year.toString().padLeft(4, '0')}-'
+        '${expectedDeparture.month.toString().padLeft(2, '0')}-'
+        '${expectedDeparture.day.toString().padLeft(2, '0')} '
+        '${expectedDeparture.hour.toString().padLeft(2, '0')}:'
+        '${expectedDeparture.minute.toString().padLeft(2, '0')}';
+    expect(find.text(expectedText), findsOneWidget);
+    expect(find.text('출발지: 학교'), findsOneWidget);
+    expect(find.byKey(const Key('departure-countdown')), findsOneWidget);
+    expect(find.text('18:12'), findsNothing);
+    expect(find.textContaining('44분'), findsNothing);
   });
 
   testWidgets('appointment form validates required fields', (tester) async {
@@ -572,7 +642,7 @@ void main() {
     await tester.pumpWidget(NeujiMapApp(viewModel: vm));
     await tester.pumpAndSettle();
 
-    await tester.tap(find.text('다른 경로 ›'));
+    await tester.tap(find.text('데모 경로 보기'));
     await tester.pumpAndSettle();
     expect(find.text('경로 선택'), findsOneWidget);
     expect(
@@ -596,8 +666,8 @@ void main() {
 
     expect(repo.patchCalls, 1);
     expect(vm.chosenRoute?.id, '2');
-    expect(find.text('데모 경로 · 출발지 미반영'), findsOneWidget);
-    expect(find.text('47분 · 환승 2회 · 도보 5분'), findsOneWidget);
+    expect(find.text('예시 자료이며 출발 시각 계산에 사용되지 않습니다.'), findsOneWidget);
+    expect(find.text('47분 · 환승 2회 · 도보 5분'), findsNothing);
   });
 
   test('ScheduleViewModel POST createSchedule and PATCH togglePrepStep',
