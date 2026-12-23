@@ -19,7 +19,7 @@
 
 ## 데모 영상
 
-- 데모 영상 (1분): [https://www.youtube.com/watch?v=M2oPp-YQGj8](https://www.youtube.com/watch?v=M2oPp-YQGj8)
+- 기말 발표 영상 (12분): [https://www.youtube.com/watch?v=M2oPp-YQGj8](https://www.youtube.com/watch?v=M2oPp-YQGj8)
 
 ## 실행 방법
 
