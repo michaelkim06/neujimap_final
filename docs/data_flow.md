@@ -64,8 +64,29 @@ flowchart TB
     VM --> Updated
   end
 
+  subgraph APPOINTMENTS["약속 목록과 상세"]
+    AppointmentList["AppointmentTab: 미래 약속을 도착 시각순으로 표시"]
+    Detail["AppointmentDetailScreen"]
+    StationPicker["출발역·도착역 선택 (선택 사항)"]
+    Line2Names["번들된 실제 2호선 역 목록"]
+    StationSave["약속별 역 정보 저장"]
+
+    VM -->|GET /appointments 결과| AppointmentList
+    User -->|약속 선택| AppointmentList
+    AppointmentList -->|Navigator.push| Detail
+    Detail --> StationPicker
+    Detail -->|역 목록 요청| VM
+    VM -->|유효한 저장 집 역은 출발역 기본값| Detail
+    VM -->|Line2TimetableRepository| Line2Names
+    Line2Names --> StationPicker
+    StationPicker --> StationSave
+    StationSave -->|PATCH /appointments/:id| VM
+    VM --> ScheduleRepo
+    ScheduleRepo -->|PATCH| Api
+  end
+
   subgraph DEPARTURE["약속 권장 출발 시각"]
-    DepartureTab["AppointmentTab"]
+    DetailTab["AppointmentDetailScreen"]
     DepartureUser["사용자 입력: 예상 이동 시간·안전 여유·선택 출발명"]
     DepartureDialog["AppointmentDepartureSettingsDialog"]
     HomeDialog["SavedHomeProfileDialog"]
@@ -79,14 +100,14 @@ flowchart TB
     DepartureDialog --> VM
     HomeDialog --> VM
     VM --> LocalStore --> Preferences
-    VM -->|약속·로컬 설정 상태| DepartureTab
-    DepartureTab -->|약속 일시와 입력 시간| DepartureCalc
-    DepartureCalc -->|필수 정보 있음| DepartureResult --> DepartureTab
-    DepartureCalc -->|약속 일시 또는 이동 시간 없음| Missing --> DepartureTab
+    VM -->|약속·로컬 설정 상태| DetailTab
+    DetailTab -->|약속 일시와 수동 입력 시간| DepartureCalc
+    DepartureCalc -->|필수 정보 있음| DepartureResult --> DetailTab
+    DepartureCalc -->|약속 일시 또는 이동 시간 없음| Missing --> DetailTab
   end
 
   subgraph ROUTES["출발지와 무관한 데모 경로"]
-    DemoEntry["약속 화면의 데모 경로 보기"]
+    DemoEntry["약속 상세의 데모 경로 링크"]
     RouteUI["경로 선택 화면"]
 
     DemoEntry --> RouteUI
@@ -105,7 +126,8 @@ flowchart TB
 - **선택적 알람:** 결과 카드에서 알람을 켜면 권장 출발 시각을 Android 로컬 알림으로 예약한다. Android 알림 및 정확한 알람 권한이 필요하고, 지난 시각이나 지원되지 않는 플랫폼에서는 예약되지 않는다.
 - **교육용 비교:** 실제 알람 체크박스 근처에서 ×/○ 반복 간섭 비교를 펼쳐 볼 수 있다. ×는 “괜찮아요” 뒤에도 요청을 유지하고, ○는 거절을 앱 세션 동안 기억한다. 시뮬레이션 버튼은 안내만 표시하며 알림 서비스나 권한을 요청하지 않는다.
 - **약속 생성:** 입력 폼이 필수 항목을 검증한 후 `ScheduleViewModel` → `HttpScheduleRepository` → `Api` 순서로 `POST /appointments`를 보낸다. 서버 응답은 Provider의 약속 목록 상태에 반영된다.
-- **약속 출발 시각:** 사용자가 예상 이동 시간과 안전 여유(기본 5분)를 입력하고, 선택적으로 출발지 표시명과 내 집 이름·주소를 저장한다. 설정과 내 집 정보는 기기의 SharedPreferences에만 저장된다. 계산은 약속의 실제 날짜·도착 시각에서 이동 시간과 안전 여유를 뺀다. 내 집 주소나 데모 경로로 이동 시간을 추정하지 않으며, 약속 일시 또는 이동 시간이 없으면 계산하지 않는다.
+- **약속 목록·상세:** 목록은 미래 도착 일시 기준 오름차순이다. 선택한 약속 상세에서 제목·장소·도착 일시와 선택적 출발역·도착역을 확인한다. 역 목록은 앱 번들 시간표에서 가져오며, 선택값은 해당 약속에 `PATCH /appointments/:id`로 저장된다. 저장된 집 역은 유효한 2호선 역인 경우 출발역 기본값으로만 제안한다.
+- **약속 출발 시각:** 사용자가 예상 이동 시간과 안전 여유(기본 5분)를 입력하고, 선택적으로 출발지 표시명과 내 집 이름·주소를 저장한다. 설정과 내 집 정보는 기기의 SharedPreferences에만 저장된다. 계산은 약속의 실제 날짜·도착 시각에서 수동 입력 이동 시간과 안전 여유를 뺀다. 출발·도착역 선택, 내 집 주소, 데모 경로로 이동 시간을 추정하지 않으며, 약속 일시 또는 이동 시간이 없으면 계산하지 않는다.
 - **데모 경로:** 경로 화면은 `GET /routes`로 json-server의 고정 데모 자료를 조회하며, 요청에는 약속 ID와 정렬 기준만 포함된다. 경로 선택 변경은 약속에 PATCH로 저장될 수 있지만, 실제 길찾기나 약속 출발 시각 계산을 의미하지 않는다.
 
 이 흐름에는 GPS, 지도 서비스, 실시간 지하철 API 또는 AI 음성 기능이 포함되지 않는다.

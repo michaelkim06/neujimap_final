@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 
 import '../models.dart';
 import '../theme.dart';
+import 'appointment_detail_screen.dart';
 import 'appointment_tab.dart';
 import 'last_train_tab.dart';
 import 'route_list.dart';
@@ -39,34 +40,50 @@ class _HomeScreenState extends State<HomeScreen>
   bool get _disableAnimations => MediaQuery.disableAnimationsOf(context);
 
   Future<void> _openRoutes(Appointment a) async {
+    await Navigator.push<RouteOption>(
+      context,
+      _transitionRoute(RouteListScreen(appointment: a)),
+    );
+  }
+
+  Future<void> _openAppointmentDetails(Appointment appointment) async {
+    await Navigator.push<Appointment>(
+      context,
+      _transitionRoute(
+        AppointmentDetailScreen(
+          appointment: appointment,
+          onOpenDemoRoutes: _openRoutes,
+        ),
+      ),
+    );
+  }
+
+  PageRouteBuilder<T> _transitionRoute<T>(Widget page) {
     final disableAnimations = _disableAnimations;
     final transitionDuration =
         disableAnimations ? Duration.zero : const Duration(milliseconds: 220);
-    await Navigator.push<RouteOption>(
-      context,
-      PageRouteBuilder<RouteOption>(
-        transitionDuration: transitionDuration,
-        reverseTransitionDuration: transitionDuration,
-        pageBuilder: (_, __, ___) => RouteListScreen(appointment: a),
-        transitionsBuilder: (context, animation, secondaryAnimation, child) {
-          if (disableAnimations) return child;
-          final curved = CurvedAnimation(
-            parent: animation,
-            curve: Curves.easeOutCubic,
-            reverseCurve: Curves.easeInCubic,
-          );
-          return FadeTransition(
-            opacity: curved,
-            child: SlideTransition(
-              position: Tween<Offset>(
-                begin: const Offset(0.02, 0),
-                end: Offset.zero,
-              ).animate(curved),
-              child: child,
-            ),
-          );
-        },
-      ),
+    return PageRouteBuilder<T>(
+      transitionDuration: transitionDuration,
+      reverseTransitionDuration: transitionDuration,
+      pageBuilder: (_, __, ___) => page,
+      transitionsBuilder: (context, animation, secondaryAnimation, child) {
+        if (disableAnimations) return child;
+        final curved = CurvedAnimation(
+          parent: animation,
+          curve: Curves.easeOutCubic,
+          reverseCurve: Curves.easeInCubic,
+        );
+        return FadeTransition(
+          opacity: curved,
+          child: SlideTransition(
+            position: Tween<Offset>(
+              begin: const Offset(0.02, 0),
+              end: Offset.zero,
+            ).animate(curved),
+            child: child,
+          ),
+        );
+      },
     );
   }
 
@@ -97,10 +114,9 @@ class _HomeScreenState extends State<HomeScreen>
     );
   }
 
-  AppointmentTab _appointmentTab() =>
-      AppointmentTab(
+  AppointmentTab _appointmentTab() => AppointmentTab(
         onAddAppointment: _createSchedule,
-        onOpenDemoRoutes: _openRoutes,
+        onOpenAppointment: _openAppointmentDetails,
       );
 
   LastTrainTab _lastTrainTab() => LastTrainTab(
@@ -210,11 +226,23 @@ class _HomeScreenState extends State<HomeScreen>
           indicatorColor: AppColors.primaryTint,
           leading: Padding(
             padding: const EdgeInsets.only(top: 8, bottom: 12),
-            child: Text('늦지맵',
-                style: Theme.of(context)
-                    .textTheme
-                    .titleLarge!
-                    .copyWith(fontSize: 16)),
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                const Hero(
+                  tag: neujimapBrandHeroTag,
+                  child: Icon(Icons.train, color: AppColors.night, size: 24),
+                ),
+                const SizedBox(height: 4),
+                Text(
+                  '늦지맵',
+                  style: Theme.of(context)
+                      .textTheme
+                      .titleLarge!
+                      .copyWith(fontSize: 16),
+                ),
+              ],
+            ),
           ),
           destinations: const [
             NavigationRailDestination(

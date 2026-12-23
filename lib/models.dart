@@ -65,6 +65,8 @@ class Appointment {
   final String? arriveDate;
   final String arriveAt;
   final String place;
+  final String? departureStation;
+  final String? destinationStation;
   final int leaveInMin;
   final String leaveAt;
   final String etaAt;
@@ -79,6 +81,8 @@ class Appointment {
     this.arriveDate,
     required this.arriveAt,
     required this.place,
+    this.departureStation,
+    this.destinationStation,
     required this.leaveInMin,
     required this.leaveAt,
     required this.etaAt,
@@ -94,6 +98,8 @@ class Appointment {
         arriveDate = j['arriveDate'] as String?,
         arriveAt = j['arriveAt'] as String,
         place = j['place'] as String,
+        departureStation = j['departureStation'] as String?,
+        destinationStation = j['destinationStation'] as String?,
         leaveInMin = _parseInt(j['leaveInMin']),
         leaveAt = j['leaveAt'] as String,
         etaAt = j['etaAt'] as String,
@@ -114,6 +120,10 @@ class Appointment {
     int? slackMin,
     RouteSummary? recommended,
     List<PrepStep>? prep,
+    String? departureStation,
+    bool clearDepartureStation = false,
+    String? destinationStation,
+    bool clearDestinationStation = false,
   }) =>
       Appointment(
         id: id ?? this.id,
@@ -121,6 +131,12 @@ class Appointment {
         arriveDate: arriveDate ?? this.arriveDate,
         arriveAt: arriveAt,
         place: place,
+        departureStation: clearDepartureStation
+            ? null
+            : departureStation ?? this.departureStation,
+        destinationStation: clearDestinationStation
+            ? null
+            : destinationStation ?? this.destinationStation,
         leaveInMin: leaveInMin ?? this.leaveInMin,
         leaveAt: leaveAt ?? this.leaveAt,
         etaAt: etaAt ?? this.etaAt,
@@ -136,6 +152,9 @@ class Appointment {
         if (arriveDate != null) 'arriveDate': arriveDate,
         'arriveAt': arriveAt,
         'place': place,
+        if (departureStation != null) 'departureStation': departureStation,
+        if (destinationStation != null)
+          'destinationStation': destinationStation,
         'leaveInMin': leaveInMin,
         'leaveAt': leaveAt,
         'etaAt': etaAt,

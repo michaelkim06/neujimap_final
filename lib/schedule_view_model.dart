@@ -320,6 +320,25 @@ class ScheduleViewModel extends ChangeNotifier {
     );
   }
 
+  Future<bool> updateAppointmentStations(
+    Appointment appointment, {
+    required String? departureStation,
+    required String? destinationStation,
+  }) =>
+      _patchAppointment(
+        appointment,
+        {
+          'departureStation': departureStation,
+          'destinationStation': destinationStation,
+        },
+        localFallback: appointment.copyWith(
+          departureStation: departureStation,
+          clearDepartureStation: departureStation == null,
+          destinationStation: destinationStation,
+          clearDestinationStation: destinationStation == null,
+        ),
+      );
+
   /// PATCH /appointments/:id — 선택한 경로를 일정에 반영
   Future<bool> selectRoute(Appointment appointment, RouteOption route) async {
     _chosenRoute = route;

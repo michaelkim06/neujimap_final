@@ -9,6 +9,7 @@ flowchart TB
 
   subgraph UI["Flutter 화면"]
     Appt["AppointmentTab"]
+    AppointmentDetail["AppointmentDetailScreen"]
     Form["AppointmentFormDialog"]
     DepartureSettings["AppointmentDepartureSettingsDialog"]
     HomeSettings["SavedHomeProfileDialog"]
@@ -26,20 +27,23 @@ flowchart TB
   App --> Provider --> Home
   Provider --> VM
   Home --> Appt
+  Home -->|일정 선택·상세로 이동| AppointmentDetail
   Home --> Last
   Home --> Form
-  Home --> Routes
 
   Appt --> VM
+  AppointmentDetail --> VM
+  AppointmentDetail --> Routes
   Form --> VM
   DepartureSettings --> VM
   HomeSettings --> VM
   Routes --> VM
   Last --> VM
   Last -->|막차 결과 아래 교육용 비교| Dark
-  Appt -->|약속 일시와 입력 시간| DepartureCalculator
-  VM -->|로컬 출발 설정| Appt
+  AppointmentDetail -->|약속 일시와 입력 시간| DepartureCalculator
+  VM -->|로컬 출발 설정·저장된 집 역| AppointmentDetail
   VM --> LocalSettings --> Preferences
+  AppointmentDetail -->|역 목록 요청·역 정보 저장| VM
 
   VM --> ScheduleRepo["ScheduleRepository"]
   ScheduleRepo --> HttpRepo["HttpScheduleRepository"]
@@ -65,7 +69,7 @@ flowchart TB
   Plugin --> Android["Android 알림 시스템"]
 ```
 
-`NeujiMapApp`이 `ScheduleViewModel`을 Provider로 제공하고, 약속·막차 화면과 약속 입력 폼이 이를 공유한다. 약속·경로 데이터는 Repository와 API를 통해 json-server에서 읽고 쓴다. 약속의 권장 출발 시각은 약속 도착 일시와 사용자가 입력한 이동 시간·안전 여유로 계산한다. 출발 설정과 수동 입력한 내 집 정보는 SharedPreferences에 로컬 저장하며 서버로 보내지 않는다.
+`NeujiMapApp`이 `ScheduleViewModel`을 Provider로 제공하고 약속 목록·상세, 막차 화면, 약속 입력 폼이 이를 공유한다. 약속·경로 데이터는 Repository와 API를 통해 json-server에서 읽고 쓴다. 약속 상세의 선택적 2호선 역은 번들 시간표에서 가져와 약속별 PATCH로 저장하며, 역 간 이동 시간은 추정하지 않는다. 권장 출발 시각은 약속 도착 일시와 사용자가 입력한 이동 시간·안전 여유로 계산한다. 출발 설정과 수동 입력한 내 집 정보는 SharedPreferences에 로컬 저장하며 서버로 보내지 않는다.
 
 Line 2 시간표는 앱에 포함된 CSV 자산을 `rootBundle`로 읽고 파서가 분류별 레코드로 변환해 캐시한다. 앱의 날짜 분류는 검증 가능한 평일 `DAY`와 토요일 `SAT`만 계산에 사용한다. Android 출발 알림은 막차 결과 카드의 실제 체크박스가 알림 서비스에 요청한다. 인접한 교육용 다크패턴 비교 섹션은 별도 시뮬레이션이며 알림 서비스를 호출하지 않는다.
 
